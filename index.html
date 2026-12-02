@@ -233,6 +233,30 @@
     <img id="lightbox-img" src="" alt="Увеличенное изображение" onclick="event.stopPropagation()">
   </div>
 
+  <!-- Actor Modal -->
+  <div class="modal-overlay" id="actor-modal" onclick="closeActorModal()">
+    <div class="modal-content actor-modal-content" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div class="modal-title" id="actor-modal-title">Актёр</div>
+        <button class="modal-close" onclick="closeActorModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="actor-modal-header">
+          <img id="actor-modal-photo" src="" alt="Фото актёра" class="actor-modal-photo" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
+          <div class="actor-modal-info">
+            <h3 id="actor-modal-name"></h3>
+            <div class="actor-modal-stats" id="actor-modal-stats"></div>
+            <button class="actor-modal-btn" id="actor-modal-view-dramas-btn" onclick="openActorDramasFromModal()">🎬 Смотреть дорамы с этим актёром</button>
+          </div>
+        </div>
+        <div class="actor-modal-dramas" id="actor-modal-dramas" style="display: none;">
+          <h4>Фильмография</h4>
+          <div class="actor-modal-dramas-grid" id="actor-modal-dramas-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Application Modules -->
   <script src="src/renderer/js/storage.js"></script>
   <script src="src/renderer/js/components.js"></script>

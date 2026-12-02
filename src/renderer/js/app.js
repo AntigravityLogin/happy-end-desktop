@@ -359,6 +359,40 @@ async function openActor(actorUrl, actorName) {
   });
 }
 
+// Open actor modal (for inline actor cards)
+function openActorModal(actor) {
+  currentActorData = actor;
+  const modal = document.getElementById('actor-modal');
+  if (!modal) return;
+
+  document.getElementById('actor-modal-title').textContent = actor.name;
+  document.getElementById('actor-modal-name').textContent = actor.name;
+  document.getElementById('actor-modal-photo').src = actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+  document.getElementById('actor-modal-photo').alt = actor.name;
+
+  // Store actor link and name for fetching details
+  modal.dataset.actorLink = actor.link;
+  modal.dataset.actorName = actor.name;
+
+  // Show basic info (role if available)
+  if (actor.role) {
+    document.getElementById('actor-modal-stats').innerHTML = `
+      <div class="actor-modal-stat">
+        <span class="actor-modal-stat-label">Роль в дораме:</span>
+        <span>${actor.role}</span>
+      </div>
+    `;
+  } else {
+    document.getElementById('actor-modal-stats').innerHTML = '';
+  }
+
+  // Hide dramas section initially
+  document.getElementById('actor-modal-dramas').style.display = 'none';
+  document.getElementById('actor-modal-dramas-grid').innerHTML = '';
+
+  modal.classList.add('open');
+}
+
 async function openDorama(url, autoPlayEpisodeLink = null) {
   document.getElementById('catalog').style.display = 'none';
   document.getElementById('section-bar').style.display = 'none';
@@ -427,14 +461,13 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
     actorsSection.style.display = 'flex';
     res.actors.forEach(actor => {
       const actorDiv = document.createElement('div');
-      actorDiv.className = 'frame-item';
-      actorDiv.style.textAlign = 'center';
-      actorDiv.style.cursor = 'pointer';
+      actorDiv.className = 'actor-item';
       actorDiv.innerHTML = `
-        <img src="${actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" style="width: 100px; height: 100px; border-radius: 50%; object-fit: cover; margin-bottom: 6px;" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
-        <div style="font-size: 13px; font-weight: 600; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px;" title="${actor.name}">${actor.name}</div>
+        <img src="${actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" class="actor-photo" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
+        <div class="actor-name" title="${actor.name}">${actor.name}</div>
+        ${actor.role ? `<div class="actor-role" title="${actor.role}">${actor.role}</div>` : ''}
       `;
-      actorDiv.onclick = () => openActor(actor.link, actor.name);
+      actorDiv.onclick = () => openActorModal(actor);
       actorsContainer.appendChild(actorDiv);
     });
   } else {
@@ -655,6 +688,115 @@ function closeLightbox() {
   const modal = document.getElementById('lightbox-modal');
   if (modal) {
     modal.classList.remove('open');
+  }
+}
+
+// Actor Modal
+let currentActorData = null;
+
+function openActorModal(actor) {
+  currentActorData = actor;
+  const modal = document.getElementById('actor-modal');
+  if (!modal) return;
+
+  document.getElementById('actor-modal-title').textContent = actor.name;
+  document.getElementById('actor-modal-name').textContent = actor.name;
+  document.getElementById('actor-modal-photo').src = actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+  document.getElementById('actor-modal-photo').alt = actor.name;
+
+  // Store actor link and name for fetching details
+  modal.dataset.actorLink = actor.link;
+  modal.dataset.actorName = actor.name;
+
+  // Show basic info (role if available)
+  if (actor.role) {
+    document.getElementById('actor-modal-stats').innerHTML = `
+      <div class="actor-modal-stat">
+        <span class="actor-modal-stat-label">Роль в дораме:</span>
+        <span>${actor.role}</span>
+      </div>
+    `;
+  } else {
+    document.getElementById('actor-modal-stats').innerHTML = '';
+  }
+
+  // Hide dramas section initially
+  document.getElementById('actor-modal-dramas').style.display = 'none';
+  document.getElementById('actor-modal-dramas-grid').innerHTML = '';
+
+  modal.classList.add('open');
+}
+
+function closeActorModal() {
+  const modal = document.getElementById('actor-modal');
+  if (modal) {
+    modal.classList.remove('open');
+    currentActorData = null;
+  }
+}
+
+async function openActorDramasFromModal() {
+  const modal = document.getElementById('actor-modal');
+  if (!modal) return;
+
+  const actorLink = modal.dataset.actorLink;
+  const actorName = modal.dataset.actorName;
+
+  if (!actorLink) return;
+
+  const btn = document.getElementById('actor-modal-view-dramas-btn');
+  if (btn) {
+    btn.innerText = '⏳ Загрузка...';
+    btn.disabled = true;
+  }
+
+  try {
+    const res = await window.api.fetchActorDramas(actorLink);
+
+    if (res.success && res.items && res.items.length > 0) {
+      const grid = document.getElementById('actor-modal-dramas-grid');
+      grid.innerHTML = '';
+
+      res.items.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'actor-modal-drama-card';
+        card.innerHTML = `
+          <img src="${item.poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'}" alt="${item.title}" class="actor-modal-drama-poster" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
+          <div class="actor-modal-drama-info">
+            <div class="actor-modal-drama-title">${item.title}</div>
+            <div class="actor-modal-drama-meta">
+              <span>${item.countryYear || ''}</span>
+              ${item.episodes ? `<span>${item.episodes}</span>` : ''}
+              ${item.role ? `<span>${item.role}</span>` : ''}
+              ${item.status ? `<span style="color: #10b981;">${item.status}</span>` : ''}
+            </div>
+          </div>
+        `;
+        card.onclick = () => {
+          closeActorModal();
+          openDorama(item.link);
+        };
+        grid.appendChild(card);
+      });
+
+      document.getElementById('actor-modal-dramas').style.display = 'block';
+
+      // Update stats with actor info from the response
+      if (res.actorName) {
+        document.getElementById('actor-modal-name').textContent = res.actorName;
+        document.getElementById('actor-modal-title').textContent = res.actorName;
+      }
+    } else {
+      alert('Не удалось загрузить фильмографию актёра');
+    }
+  } catch (err) {
+    console.error('Error fetching actor dramas:', err);
+    alert('Ошибка при загрузке фильмографии');
+  } finally {
+    if (btn) {
+      btn.innerText = '🎬 Смотреть дорамы с этим актёром';
+      btn.disabled = false;
+    }
   }
 }
 

@@ -317,7 +317,91 @@ class DoramyClubProvider {
   }
 
   async getActorDramas(actorUrl) {
-    return { items: [], actorName: '' };
+    try {
+      const html = await this.fetchHtmlViaElectron(actorUrl);
+      const $ = cheerio.load(html);
+
+      // Actor info
+      const actorName = $('section.akter-st h1').first().text().trim();
+      const actorPhoto = $('section.akter-st .akter-poster img').first().attr('src') || '';
+      const actorPhotoAlt = $('section.akter-st .akter-poster img').first().attr('alt') || '';
+
+      // Actor stats from table
+      const stats = {};
+      $('section.akter-st table.table-akter tbody tr').each((i, row) => {
+        const label = $(row).find('td.i-akter').text().trim().replace(':', '');
+        const value = $(row).find('td:not(.i-akter)').text().trim();
+        if (label && value) {
+          stats[label] = value;
+        }
+      });
+
+      // Parse dramas list
+      const items = [];
+      const seen = new Set();
+
+      $('section.post-list').each((i, section) => {
+        const $section = $(section);
+
+        // Title and link
+        const linkEl = $section.find('.img-link a').first();
+        const title = $section.find('.img-link span').first().text().trim();
+        const href = linkEl.attr('href') || '';
+        const poster = $section.find('.img-link img').first().attr('src') || '';
+
+        if (!href || !title || seen.has(href)) return;
+        seen.add(href);
+
+        // Get all tables in this section
+        const tables = $section.find('table').toArray();
+
+        let countryYear = '';
+        let genres = '';
+        let episodes = '';
+
+        tables.forEach(table => {
+          const $table = $(table);
+          const className = $table.attr('class') || '';
+          const firstTdText = $table.find('td').first().text().trim();
+
+          if (className.includes('table-hom')) {
+            episodes = $table.find('td').text().trim();
+          } else if (!countryYear) {
+            countryYear = firstTdText;
+          } else if (!genres) {
+            genres = firstTdText;
+          }
+        });
+
+        // Status (optional - only on airing dramas)
+        const status = $section.find('.status').first().text().trim() || '';
+        // Role (optional)
+        const role = $section.find('.main_akter').first().text().trim() || '';
+
+        items.push({
+          title,
+          link: href.startsWith('http') ? href : this.baseUrl + (href.startsWith('/') ? '' : '/') + href,
+          poster: poster ? (poster.startsWith('http') ? poster : this.baseUrl + (poster.startsWith('/') ? '' : '/') + poster) : '',
+          countryYear,
+          genres,
+          episodes,
+          status,
+          role
+        });
+      });
+
+      return {
+        success: true,
+        actorName,
+        actorPhoto,
+        actorPhotoAlt,
+        stats,
+        items
+      };
+    } catch (err) {
+      console.warn('[DoramyClub] Ошибка загрузки актера:', err.message);
+      return { success: false, error: err.message, items: [], actorName: '' };
+    }
   }
 
   async getDetails(url) {
@@ -341,6 +425,28 @@ class DoramyClubProvider {
     } else {
       description = $('.description, .full-text, .text, .content').not('.slice-btn').text().trim() || '';
     }
+
+    // Parse actors from the info table
+    const actors = [];
+    const seenActors = new Set();
+
+    $('table.table-sin tbody tr.person td span.tdlinks a').each((i, el) => {
+      const $el = $(el);
+      const name = $el.text().trim();
+      const link = $el.attr('href') || '';
+      const photo = $el.attr('data-img') || '';
+      const role = $el.attr('data-txt') || '';
+
+      if (!name || !link || seenActors.has(link)) return;
+      seenActors.add(link);
+
+      actors.push({
+        name,
+        link: link.startsWith('http') ? link : this.baseUrl + (link.startsWith('/') ? '' : '/') + link,
+        photo: photo ? (photo.startsWith('http') ? photo : this.baseUrl + (photo.startsWith('/') ? '' : '/') + photo) : '',
+        role
+      });
+    });
 
     // 1. Парсим список серий из uvk.show(...)
     let episodes = this.parseUvkEpisodes(html, url);
@@ -373,7 +479,8 @@ class DoramyClubProvider {
       title,
       poster: poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80',
       description,
-      episodes
+      episodes,
+      actors
     };
   }
 

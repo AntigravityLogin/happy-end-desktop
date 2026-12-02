@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.55-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.56-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -57,7 +57,7 @@
 | :--- | :--- | :--- | :--- |
 | **DoramaLand** | [`src/providers/doramaland.js`](src/providers/doramaland.js) | Дорамы | Каталог новинок и сериалов через JSON API, актёры, похожие дорамы, HLS-потоки |
 | **Seasonvar** | [`src/providers/seasonvar.js`](src/providers/seasonvar.js) | Сериалы | Каталог обновлений, autocomplete-поиск, декодирование плейлистов, MP4 через `Mp4ProxyServer` |
-| **DoramyClub** | [`src/providers/doramyclub.js`](src/providers/doramyclub.js) | Дорамы | Headless `BrowserWindow` для прохождения защиты, извлечение Kodik HLS (`1080p/720p/480p/360p`) |
+| **DoramyClub** | [`src/providers/doramyclub.js`](src/providers/doramyclub.js) | Дорамы | Headless `BrowserWindow` для прохождения защиты, извлечение Kodik HLS (`1080p/720p/480p/360p`), **актеры с фото/ролями и фильмографией** |
 
 ---
 
@@ -210,6 +210,14 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.56 (02.12.2026 — Актеры на страницах дорам DoramyClub с интерактивным модальным окном)
+- **Провайдер DoramyClub (`src/providers/doramyclub.js`):** Добавлен парсинг актеров из таблицы `table.table-sin tr.person` на страницах дорам. Каждый актер теперь имеет: имя, фото (из `data-img`), ссылку на страницу актера (`href`) и роль (из `data-txt`).
+- **Провайдер DoramyClub (`src/providers/doramyclub.js`):** Реализован метод `getActorDramas()` для загрузки страницы актера (`https://doramy.club/akter/...`). Парсит информацию об актере (имя, фото, статистика: ДР, рост, зодиак, страна, количество дорам) и полную фильмографию с постерами, годами, жанрами, количеством серий, статусом (Выходит/Завершен) и ролью.
+- **UI (`src/renderer/js/app.js`, `index.html`, `src/renderer/css/style.css`):** Добавлен новый раздел «В главных ролях» на странице деталей дорамы с карточками актеров (круглые фото, имя, роль). При клике на актера открывается модальное окно с фото, именем, статистикой и кнопкой «Смотреть дорамы с этим актёром».
+- **Модальное окно актера:** При нажатии кнопки подгружается и отображается полная фильмография актера в виде сетки карточек (постер, название, год, серии, роль, статус). Клик по карточке дорамы закрывает модалку и открывает страницу дорамы.
+- **Стили (`src/renderer/css/style.css`):** Добавлены стили для `.actor-item`, `.actor-photo`, `.actor-name`, `.actor-role`, модального окна `.actor-modal-content`, хедера с фото и статистикой, сетки фильмографии `.actor-modal-dramas-grid` и карточек `.actor-modal-drama-card` с hover-эффектами.
+- **Версионирование:** Версия обновлена до `1.10.56` в [package.json](package.json).
 
 ### Версия 1.10.55 (02.12.2026 — Исправление отображения версии приложения в настройках)
 - **Настройки:** Версия приложения в модальном окне настроек теперь динамически подставляется из `package.json` через Electron API (`app.getVersion()`) вместо жестко зашитого значения `v1.9.0`.
