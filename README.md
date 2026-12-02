@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.52-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.53-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
 [![License](https://img.shields.io/badge/License-MIT-ec4899?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
@@ -173,6 +173,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.53 (02.12.2026 — Исправление прав публикации релизов в GitHub Actions)
+- **Права токена CI/CD:** В `.github/workflows/release.yml` добавлены права `permissions: contents: write`, что устраняет ошибку `HttpError: 403 Forbidden (Resource not accessible by integration)` при создании GitHub Release и загрузке установщиков (`.exe` / `.dmg`).
+- **Надёжность матрицы сборок:** Добавлены `fail-fast: false` (сборки macOS и Windows выполняются независимо) и `max_attempts: 3` для повторных попыток публикации.
+- **Версионирование:** Версия обновлена до `1.10.53` в [package.json](package.json).
 
 ### Версия 1.10.48 (Автоматическая сборка и релизы через GitHub Actions)
 - **CI/CD для десктопных сборок:** Добавлен воркфлоу GitHub Actions (`.github/workflows/release.yml`), который автоматически собирает `.dmg` для macOS и `.exe` для Windows при пуше тегов вида `v*` и публикует их в GitHub Releases, решая проблему лимита в 100 МБ для бинарников в Git.
