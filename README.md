@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.57-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -38,7 +38,7 @@
 
 | Фича | Описание |
 | :--- | :--- |
-| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`) прямо из шапки приложения |
+| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`, `Kinogo`) прямо из шапки приложения |
 | ⚡ **Многопоточный видеодвижок** | Кастомный `ParallelHlsFragmentLoader` для HLS-потоков и локальный `Mp4ProxyServer` для прямых MP4-файлов |
 | 📥 **Гибкие режимы предзагрузки** | Потоковый режим (**6 потоков**) или турбо-предзагрузка всей серии в фоне (**5x / 10x / 20x / 50x**) |
 | 🎞️ **Выбор качества и автовозобновление** | Переключение `1080p / 720p / 480p / 360p` на лету + автоматическое продолжение с сохранённого таймкода |
@@ -58,6 +58,7 @@
 | **DoramaLand** | [`src/providers/doramaland.js`](src/providers/doramaland.js) | Дорамы | Каталог новинок и сериалов через JSON API, актёры, похожие дорамы, HLS-потоки |
 | **Seasonvar** | [`src/providers/seasonvar.js`](src/providers/seasonvar.js) | Сериалы | Каталог обновлений, autocomplete-поиск, декодирование плейлистов, MP4 через `Mp4ProxyServer` |
 | **DoramyClub** | [`src/providers/doramyclub.js`](src/providers/doramyclub.js) | Дорамы | Headless `BrowserWindow` для прохождения защиты, извлечение Kodik HLS (`1080p/720p/480p/360p`), **актеры с фото/ролями и фильмографией** |
+| **Kinogo** | [`src/providers/kinogo.js`](src/providers/kinogo.js) | Фильмы и сериалы | Парсинг каталога и DLE-поиска `kinogo.ec`, извлечение HLS-потоков фильмов и сериалов (все сезоны/серии) из плеера `datavex.ws` |
 
 ---
 
@@ -210,6 +211,18 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.0 (03.12.2026 — Добавлен источник Kinogo (`kinogo.ec`))
+
+- **Новый провайдер `Kinogo`:** Реализован модуль [`src/providers/kinogo.js`](src/providers/kinogo.js) для работы с сайтом `https://kinogo.ec/`:
+  - Загрузка каталога новинок и сериалов с поддержкой пагинации;
+  - Поиск по базе через стандартный DLE-поиск (`POST /index.php?do=search`);
+  - Парсинг детальной карточки (название, постер, описание) и извлечение прямых `.m3u8` HLS-потоков из плеера `datavex.ws` как для одиночных фильмов, так и для многосезонных сериалов.
+- **Интеграция в менеджер провайдеров и UI:**
+  - Провайдер `KinogoProvider` зарегистрирован в [`src/providers/index.js`](src/providers/index.js);
+  - Добавлена авто-маршрутизация URL `kinogo.ec` в [`src/main/ipc.js`](src/main/ipc.js);
+  - Добавлен пункт `Kinogo (Фильмы и сериалы)` в выпадающий список источников в [`index.html`](index.html).
+- **Версионирование:** Версия обновлена до `1.11.0` в [`package.json`](package.json).
 
 ### Версия 1.10.57 (02.12.2026 — Отключение автозапуска видео при открытии серии)
 - **Плеер (`src/renderer/js/player.js`):** Убран автоматический запуск воспроизведения при заходе на фильм/серию. Теперь видео начинает воспроизводиться **только при нажатии кнопки Play** (нативные контролы или горячая клавиша `Space`). Сохранение позиции (`applyResume`) остаётся рабочим — таймкод восстанавливается, но проигрывание ставится на паузу.

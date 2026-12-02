@@ -1,6 +1,7 @@
 const DoramaLandProvider = require('./doramaland');
 const SeasonvarProvider = require('./seasonvar');
 const DoramyClubProvider = require('./doramyclub');
+const KinogoProvider = require('./kinogo');
 
 class ProviderManager {
   constructor() {
@@ -10,6 +11,7 @@ class ProviderManager {
     this.register(new DoramaLandProvider());
     this.register(new SeasonvarProvider());
     this.register(new DoramyClubProvider());
+    this.register(new KinogoProvider());
 
     // Провайдер по умолчанию
     this.currentProviderId = 'doramaland';

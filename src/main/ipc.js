@@ -120,6 +120,10 @@ function registerIpcHandlers() {
     let provider = null;
     if (url.includes('seasonvar.ru')) {
       provider = providerManager.getProvider('seasonvar');
+    } else if (url.includes('kinogo.ec')) {
+      provider = providerManager.getProvider('kinogo');
+    } else if (url.includes('doramy.club')) {
+      provider = providerManager.getProvider('doramyclub');
     } else if (url.includes('doramaland') || url.startsWith('/')) {
       provider = providerManager.getProvider('doramaland');
     } else {
