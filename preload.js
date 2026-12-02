@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld('api', {
   saveUserData: (data) => ipcRenderer.invoke('save-user-data', data),
   startMp4Proxy: (opts) => ipcRenderer.invoke('start-mp4-proxy', opts),
   getMp4ProxyProgress: (sessionId) => ipcRenderer.invoke('get-mp4-proxy-progress', sessionId),
-  stopMp4Proxy: (sessionId) => ipcRenderer.invoke('stop-mp4-proxy', sessionId)
+  stopMp4Proxy: (sessionId) => ipcRenderer.invoke('stop-mp4-proxy', sessionId),
+  getAppVersion: () => ipcRenderer.invoke('get-app-version')
 });

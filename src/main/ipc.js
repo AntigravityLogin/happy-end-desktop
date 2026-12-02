@@ -1,5 +1,5 @@
 // Модуль IPC обработчиков для главного процесса Electron
-const { ipcMain } = require('electron');
+const { ipcMain, app } = require('electron');
 const providerManager = require('../providers/index');
 const { getValidCached, getStaleCached, setCache, clearCache } = require('./cache');
 const { loadUserData, saveUserData } = require('./user-storage');
@@ -181,6 +181,11 @@ function registerIpcHandlers() {
       mp4Proxy.stopAllSessions();
     }
     return { success: true };
+  });
+
+  // Получение версии приложения
+  ipcMain.handle('get-app-version', async () => {
+    return { success: true, version: app.getVersion() };
   });
 }
 

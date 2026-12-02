@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.54-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.55-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -210,6 +210,12 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.55 (02.12.2026 — Исправление отображения версии приложения в настройках)
+- **Настройки:** Версия приложения в модальном окне настроек теперь динамически подставляется из `package.json` через Electron API (`app.getVersion()`) вместо жестко зашитого значения `v1.9.0`.
+- **IPC / Preload:** Добавлен новый обработчик `get-app-version` в главном процессе (`src/main/ipc.js`) и экспортирован через `preload.js` в `window.api.getAppVersion()`.
+- **Рендерер:** При старте приложения (`src/renderer/js/app.js`) версия загружается асинхронно и отображается в настройках.
+- **Версионирование:** Версия обновлена до `1.10.55` в [package.json](package.json).
 
 ### Версия 1.10.54 (02.12.2026 — Инструкции по установке и запуску релизов для macOS и Windows)
 - **Документация ([README.md](README.md)):** Добавлен подробный раздел установки и запуска готовых сборок из [GitHub Releases](https://github.com/AntigravityLogin/happy-end-desktop/releases) для **macOS** (`.dmg`) и **Windows** (`.exe`), а также добавлен бейдж `Releases`.

@@ -667,4 +667,19 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   initPlayer();
   loadCatalog('new');
+  loadAppVersion();
 });
+
+async function loadAppVersion() {
+  try {
+    const res = await window.api.getAppVersion();
+    if (res.success && res.version) {
+      const versionEl = document.getElementById('app-version');
+      if (versionEl) {
+        versionEl.textContent = `v${res.version} (HappyEnd Edition)`;
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load app version:', e);
+  }
+}
