@@ -602,7 +602,7 @@ class DoramaPlayer {
       const hlsConfig = {
         capLevelToPlayerSize: true,
         enableWorker: true,
-        autoStartLoad: !isPrefetchMode,
+        autoStartLoad: true,
         // Настройки буфера Hls.js из параметров приложения (по умолчанию 7200с, 1024 МБ, Infinity)
         maxBufferLength: isPrefetchMode ? hlsBufferLen : 60,
         maxMaxBufferLength: isPrefetchMode ? hlsBufferLen : 120,
@@ -624,7 +624,6 @@ class DoramaPlayer {
           const percent = total > 0 ? (completed / total) * 100 : 0;
           if (!playbackStarted && percent >= 5) {
             playbackStarted = true;
-            this.hls.startLoad(savedProgress && savedProgress.currentTime > 10 ? savedProgress.currentTime : 0);
             applyResume();
           }
         });

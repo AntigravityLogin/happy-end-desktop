@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.1-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.1 (03.12.2026 — Исправление зависания буферизации HLS в режиме предзагрузки)
+
+- **Исправление deadlock в `Hls.js`:** В [`src/renderer/js/player.js`](src/renderer/js/player.js) включён `autoStartLoad: true` для режима предзагрузки (`5x / 10x / 20x / 50x` потоков). Ранее при `autoStartLoad: false` загрузка медиа-плейлиста (`LEVEL_LOADED`) не начиналась до вызова `startLoad()`, а `startLoad()` ожидал 5% прогресса предзагрузки, что приводило к бесконечному ожиданию на `0% • Подготовка N потоков...`.
+- **Версионирование:** Версия обновлена до `1.11.1` в [`package.json`](package.json).
 
 ### Версия 1.11.0 (03.12.2026 — Добавлен источник Kinogo (`kinogo.ec`))
 
