@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.1-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.2-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.2 (03.12.2026 — Исправление ошибки 410 при загрузке сегментов Kinogo в Electron)
+
+- **Обход блокировки `User-Agent` на CDN `interkh.com`:** В [`main.js`](main.js) добавлен обработчик `webRequest.onBeforeSendHeaders` для доменов `*.interkh.com`, `*.datavex.ws` и `*.showvid.ws`, который подменяет `Electron` `User-Agent` на стандартный Chrome `User-Agent` и устанавливает `Referer`/`Origin` (`https://api.datavex.ws/`). Без этого CDN отдавал `HTTP 410` на `.ts`-сегменты видео и аудио при длительности плейлиста, уже загруженной из `.m3u8`.
+- **Версионирование:** Версия обновлена до `1.11.2` в [`package.json`](package.json).
 
 ### Версия 1.11.1 (03.12.2026 — Исправление зависания буферизации HLS в режиме предзагрузки)
 

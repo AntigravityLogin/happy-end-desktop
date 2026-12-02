@@ -39,6 +39,18 @@ function createWindow() {
   }
 
   // Настройка заголовков для безопасного обхода CORS при запросах к внешним CDN видеопотоков
+  mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
+    { urls: ['*://*.interkh.com/*', '*://*.datavex.ws/*', '*://*.showvid.ws/*'] },
+    (details, callback) => {
+      const requestHeaders = { ...details.requestHeaders };
+      // CDN interkh.com отклоняет Electron User-Agent (HTTP 410) — подставляем стандартный Chrome UA и Referer
+      requestHeaders['User-Agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+      requestHeaders['Referer'] = 'https://api.datavex.ws/';
+      requestHeaders['Origin'] = 'https://api.datavex.ws';
+      callback({ requestHeaders });
+    }
+  );
+
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     const responseHeaders = { ...details.responseHeaders };
     responseHeaders['Access-Control-Allow-Origin'] = ['*'];
