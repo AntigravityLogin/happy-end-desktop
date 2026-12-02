@@ -28,7 +28,7 @@ jobs:
         run: npm ci
 
       - name: Compile and Release
-        uses: samuelmeuli/action-electron-builder@v5
+        uses: samuelmeuli/action-electron-builder@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           release_tag_name: ${{ github.ref_name }}
