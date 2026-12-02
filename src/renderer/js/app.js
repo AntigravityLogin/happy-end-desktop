@@ -334,7 +334,7 @@ async function openActor(actorUrl, actorName) {
   catalogEl.innerHTML = '';
   document.getElementById('section-title').innerText = `Актёр: ${actorName}`;
 
-  const res = await window.api.fetchActorDramas(actorUrl);
+  const res = await window.api.fetchActorDramas(actorUrl, currentProvider);
   showLoading(false);
 
   const statusEl = document.getElementById('status');
@@ -751,7 +751,7 @@ async function openActorDramasFromModal() {
   }
 
   try {
-    const res = await window.api.fetchActorDramas(actorLink);
+    const res = await window.api.fetchActorDramas(actorLink, currentProvider);
 
     if (res.success && res.items && res.items.length > 0) {
       const grid = document.getElementById('actor-modal-dramas-grid');
