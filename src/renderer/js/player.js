@@ -485,7 +485,7 @@ class DoramaPlayer {
           this.resumeToast(savedProgress.currentTime);
         }
       }
-      this.video.play().catch(() => {});
+      // Автозапуск отключен - воспроизведение только по кнопке Play
     };
 
     const downloadMode = localStorage.getItem('player_download_mode') || 'stream';
@@ -554,13 +554,9 @@ class DoramaPlayer {
             targetSrc = streamUrl;
             this.video.src = streamUrl;
             this.video.load();
-            this.video.play().catch(() => {});
+            // Автозапуск отключен - воспроизведение только по кнопке Play
           }
         };
-
-        this.video.play().catch(err => {
-          console.warn('Auto-play prevented:', err);
-        });
       };
 
       if (isPrefetchMode && this.mp4SessionId && window.api && window.api.getMp4ProxyProgress) {

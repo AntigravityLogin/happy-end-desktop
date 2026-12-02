@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.56-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.57-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -210,6 +210,10 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.57 (02.12.2026 — Отключение автозапуска видео при открытии серии)
+- **Плеер (`src/renderer/js/player.js`):** Убран автоматический запуск воспроизведения при заходе на фильм/серию. Теперь видео начинает воспроизводиться **только при нажатии кнопки Play** (нативные контролы или горячая клавиша `Space`). Сохранение позиции (`applyResume`) остаётся рабочим — таймкод восстанавливается, но проигрывание ставится на паузу.
+- **Версионирование:** Версия обновлена до `1.10.57` в [package.json](package.json).
 
 ### Версия 1.10.56 (02.12.2026 — Актеры на страницах дорам DoramyClub с интерактивным модальным окном)
 - **Провайдер DoramyClub (`src/providers/doramyclub.js`):** Добавлен парсинг актеров из таблицы `table.table-sin tr.person` на страницах дорам. Каждый актер теперь имеет: имя, фото (из `data-img`), ссылку на страницу актера (`href`) и роль (из `data-txt`).
