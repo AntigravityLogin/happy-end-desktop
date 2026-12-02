@@ -11,6 +11,7 @@
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
 [![License](https://img.shields.io/badge/License-MIT-ec4899?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-1e293b?style=for-the-badge&logo=apple&logoColor=white)](#-сборка-дистрибутива)
+[![GitHub Repo](https://img.shields.io/badge/GitHub-happy--end--desktop-24292e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop)
 
 [🚀 Возможности](#-ключевые-возможности) •
 [🌐 Источники](#-поддерживаемые-источники) •
@@ -101,7 +102,7 @@
 
 ```bash
 # 1. Клонируйте репозиторий
-git clone https://github.com/<your-username>/happy-end-desktop.git
+git clone https://github.com/AntigravityLogin/happy-end-desktop.git
 cd happy-end-desktop
 
 # 2. Установите зависимости
@@ -172,6 +173,10 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.45 (02.12.2026 — Интеграция ссылки репозитория в README.md)
+- **Документация:** В [README.md](README.md) добавлен официальный бейдж репозитория и обновлена команда клонирования с реальной ссылкой `https://github.com/AntigravityLogin/happy-end-desktop.git`.
+- **Версионирование:** Версия обновлена до 1.10.45 в [package.json](package.json).
 
 ### Версия 1.10.44 (02.12.2026 — Публикация репозитория на GitHub)
 - **Публикация на GitHub:** Успешно привязан удаленный репозиторий `https://github.com/AntigravityLogin/happy-end-desktop` и выполнен первый push всех файлов проекта.
