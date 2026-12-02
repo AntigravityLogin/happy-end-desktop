@@ -6,7 +6,8 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.10.53-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.10.54-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
 [![License](https://img.shields.io/badge/License-MIT-ec4899?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
@@ -94,11 +95,47 @@
 
 ## 🛠 Быстрый старт
 
-### Требования
+### 📥 Установка готовых сборок (macOS и Windows)
+
+Готовые установщики для **macOS** (`.dmg`) и **Windows** (`.exe`) публикуются на странице релизов:
+👉 **[https://github.com/AntigravityLogin/happy-end-desktop/releases](https://github.com/AntigravityLogin/happy-end-desktop/releases)**
+
+#### 🍎 macOS (`.dmg`)
+
+1. Скачайте актуальный образ `.dmg` со страницы [Releases](https://github.com/AntigravityLogin/happy-end-desktop/releases).
+2. Откройте скачанный `.dmg` файл и перетащите **HappyEnd.app** в папку **Программы (Applications)**.
+3. **Первый запуск** (сборка не имеет платной подписи Apple Developer, поэтому macOS может блокировать запуск через Gatekeeper):
+
+   **1. Снятие карантинного атрибута (самый частый случай)**
+   - Откройте **Терминал** (`Cmd + Пробел` → введите `Terminal` → `Enter`).
+   - Выполните команду для удаления флага карантина:
+
+   ```bash
+   xattr -cr /Applications/HappyEnd.app
+   ```
+
+   *(Если приложение лежит на Рабочем столе или в Загрузках, замените путь, например на `~/Downloads/HappyEnd.app`, или перетащите иконку `.app` прямо в окно Терминала после ввода `xattr -cr `.)*
+
+   - После выполнения команды запускайте **HappyEnd** обычным двойным кликом из папки **Программы** или через Spotlight.
+
+   *(Если предупреждение безопасности сохраняется: откройте **Системные настройки → Конфиденциальность и безопасность** и нажмите **«Всё равно открыть»**.)*
+
+#### 🪟 Windows (`.exe`)
+
+1. Скачайте актуальный установщик `.exe` (NSIS) со страницы [Releases](https://github.com/AntigravityLogin/happy-end-desktop/releases).
+2. Запустите скачанный файл и следуйте инструкциям мастера установки.
+3. **Первый запуск:** если Windows Defender SmartScreen покажет предупреждение *«Система Windows защитила ваш компьютер»*, нажмите **«Подробнее»** → **«Выполнить в любом случае»**.
+4. Запускайте **HappyEnd** с ярлыка на Рабочем столе или из меню **Пуск**.
+
+---
+
+### 💻 Запуск из исходников (для разработчиков)
+
+#### Требования
 - **Node.js** `v18+` и **npm**
 - **macOS**, **Windows** или **Linux**
 
-### Установка и запуск
+#### Установка и запуск
 
 ```bash
 # 1. Клонируйте репозиторий
@@ -173,6 +210,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.10.54 (02.12.2026 — Инструкции по установке и запуску релизов для macOS и Windows)
+- **Документация ([README.md](README.md)):** Добавлен подробный раздел установки и запуска готовых сборок из [GitHub Releases](https://github.com/AntigravityLogin/happy-end-desktop/releases) для **macOS** (`.dmg`) и **Windows** (`.exe`), а также добавлен бейдж `Releases`.
+- **Инструкция для macOS:** Добавлен пошаговый разбор снятия карантинного атрибута через Терминал (`xattr -cr /Applications/HappyEnd.app`) и рекомендации по первому запуску при срабатывании Gatekeeper; для Windows добавлена инструкция по установке NSIS-пакета и первому запуску при срабатывании SmartScreen.
+- **Версионирование:** Версия обновлена до `1.10.54` в [package.json](package.json).
 
 ### Версия 1.10.53 (02.12.2026 — Исправление прав публикации релизов в GitHub Actions)
 - **Права токена CI/CD:** В `.github/workflows/release.yml` добавлены права `permissions: contents: write`, что устраняет ошибку `HttpError: 403 Forbidden (Resource not accessible by integration)` при создании GitHub Release и загрузке установщиков (`.exe` / `.dmg`).
