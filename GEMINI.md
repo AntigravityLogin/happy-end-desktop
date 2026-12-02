@@ -4,5 +4,5 @@
 2. **Версионирование**:
    - При любом изменении функционала, кода или структуры проекта обязательно увеличивать номер версии (в [package.json](file:///Users/kirill/Cursor/Dorama.land/package.json) по SemVer).
    - Все изменения должны подробно фиксироваться в [README.md](file:///Users/kirill/Cursor/Dorama.land/README.md) с указанием номера версии, даты и описания изменений.
-3. **Автоматический Git Commit & Push**:
-   - При любых изменениях в проекте обязательно выполнять `git commit` и `git push origin main`.
+3. **Автоматический Build, Git Commit & Push**:
+   - При любых изменениях в проекте обязательно сначала выполнять сборку (`npm run build`), а затем `git commit` и `git push origin main` (включая артефакты сборки `dist/`).
