@@ -1,0 +1,670 @@
+// Главный контроллер приложения: каталог, избранное, история, поиск и детали
+
+let playerInstance = null;
+let currentDetails = null;
+let currentProvider = localStorage.getItem('selected_provider') || 'doramaland';
+
+async function onProviderChanged(newProviderId) {
+  currentProvider = newProviderId;
+  localStorage.setItem('selected_provider', newProviderId);
+  try {
+    await window.api.setProvider(newProviderId);
+  } catch (e) {
+    console.error(e);
+  }
+  goHome();
+}
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function showResumeToast(time) {
+  const toast = document.getElementById('resume-toast');
+  if (!toast) return;
+  toast.innerText = `▶ Возобновлено с ${formatTime(time)}`;
+  toast.style.display = 'block';
+  setTimeout(() => {
+    toast.style.display = 'none';
+  }, 4000);
+}
+
+// Инициализация плеера
+function initPlayer() {
+  const video = document.getElementById('video');
+  const qualityBox = document.getElementById('quality-selector');
+  
+  playerInstance = new window.DoramaPlayer(video, {
+    qualitySelector: qualityBox,
+    resumeToast: showResumeToast,
+    onEpisodeChange: (ep, index) => {
+      const btns = document.querySelectorAll('.episode-btn');
+      btns.forEach((b, i) => {
+        b.classList.toggle('active', i === index);
+      });
+      playEpisode(ep);
+    }
+  });
+
+  document.getElementById('prev-ep-btn').onclick = () => playerInstance.playPrevEpisode();
+  document.getElementById('next-ep-btn').onclick = () => playerInstance.playNextEpisode();
+}
+
+function goHome() {
+  const firstTab = document.querySelector('.tab-btn');
+  if (firstTab) switchCategory('new', firstTab);
+  goBack();
+}
+
+function stopInfiniteScroll() {
+  if (window._scrollHandler) {
+    window.removeEventListener('scroll', window._scrollHandler);
+    document.removeEventListener('scroll', window._scrollHandler);
+    window._scrollHandler = null;
+  }
+  if (window._scrollInterval) {
+    clearInterval(window._scrollInterval);
+    window._scrollInterval = null;
+  }
+}
+
+function switchCategory(category, btn) {
+  stopInfiniteScroll();
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  
+  goBack();
+
+  if (category === 'favorites') {
+    loadFavorites();
+  } else if (category === 'history') {
+    loadHistory();
+  } else {
+    loadCatalog(category);
+  }
+}
+
+async function loadCatalog(category = 'new') {
+  stopInfiniteScroll();
+
+  showLoading(true, 'Загружаем дорамы...');
+  const catalogEl = document.getElementById('catalog');
+  catalogEl.innerHTML = '';
+  
+  let currentCategory = category;
+  let currentPage = 1;
+  let isLoadingMore = false;
+  let hasMorePages = true;
+
+  const titles = {
+    'all': 'Популярные дорамы',
+    'new': 'Свежие новинки'
+  };
+  document.getElementById('section-title').innerText = titles[category] || 'Каталог дорам';
+
+  const res = await window.api.fetchCatalog(category, 1, currentProvider);
+  showLoading(false);
+  
+  const statusEl = document.getElementById('status');
+
+  if (!res.success) {
+    statusEl.innerText = 'Ошибка загрузки';
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${res.error}</p></div>`;
+    return;
+  }
+
+  let allItems = res.items || [];
+  statusEl.innerText = `${allItems.length} дорам`;
+  catalogEl.innerHTML = '';
+
+  if (allItems.length === 0) {
+    catalogEl.innerHTML = '<div class="empty-state"><h3>Список пуст</h3><p>Попробуйте обновить страницу позже</p></div>';
+    return;
+  }
+
+  allItems.forEach(item => {
+    catalogEl.appendChild(createCard(item));
+  });
+
+  // Удаляем старый обработчик прокрутки, если был
+  if (window._scrollHandler) {
+    window.removeEventListener('scroll', window._scrollHandler);
+  }
+
+  const scrollTarget = window;
+  window._scrollHandler = async () => {
+    if (isLoadingMore || !hasMorePages) return;
+    const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop;
+    const scrollHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+    const clientHeight = window.innerHeight || document.documentElement.clientHeight;
+
+    const scrollPosition = clientHeight + scrollTop;
+    const threshold = scrollHeight - 300;
+
+    if (scrollPosition >= threshold) {
+      isLoadingMore = true;
+      currentPage++;
+      console.log(`[InfiniteScroll] Loading page ${currentPage}, offset ${(currentPage - 1) * 20}`);
+      const nextRes = await window.api.fetchCatalog(currentCategory, currentPage, currentProvider);
+      isLoadingMore = false;
+
+      if (nextRes.success && nextRes.items && nextRes.items.length > 0) {
+        // Убираем дубликаты по ссылке
+        const existingLinks = new Set(allItems.map(i => i.link));
+        const newItems = nextRes.items.filter(i => !existingLinks.has(i.link));
+        
+        if (newItems.length === 0) {
+          hasMorePages = false;
+          return;
+        }
+
+        allItems.push(...newItems);
+        statusEl.innerText = `${allItems.length} дорам`;
+        newItems.forEach(item => {
+          catalogEl.appendChild(createCard(item));
+        });
+      } else {
+        hasMorePages = false;
+      }
+    }
+  };
+
+  window.addEventListener('scroll', window._scrollHandler, { passive: true });
+  document.addEventListener('scroll', window._scrollHandler, { passive: true });
+
+
+}
+
+function createCard(item, progress = null) {
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  let progressHtml = '';
+  let metaHtml = `<span>HD качество</span><span style="color: #6366f1;">Смотреть</span>`;
+
+  if (progress && progress.duration > 0) {
+    const percent = Math.min(100, Math.floor((progress.currentTime / progress.duration) * 100));
+    progressHtml = `
+      <div class="card-progress-bar">
+        <div class="card-progress-fill" style="width: ${percent}%;"></div>
+      </div>
+    `;
+    metaHtml = `<span>${progress.episodeTitle || 'Серия'}</span><span style="color: #a855f7;">${formatTime(progress.currentTime)} / ${formatTime(progress.duration)}</span>`;
+  }
+
+  card.innerHTML = `
+    <div class="card-thumb">
+      <img src="${item.poster || ''}" alt="${item.title}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
+      <div class="card-play-overlay">
+        <div class="card-play-btn">
+          <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        </div>
+      </div>
+      ${progressHtml}
+    </div>
+    <div class="card-body">
+      <div class="card-title" title="${item.title}">${item.title}</div>
+      <div class="card-meta">
+        ${metaHtml}
+      </div>
+    </div>
+  `;
+  card.onclick = () => openDorama(item.link || item.doramaUrl, progress ? progress.episodeLink : null);
+  return card;
+}
+
+function loadFavorites() {
+  document.getElementById('section-title').innerText = 'Мое избранное';
+  showLoading(false);
+  const catalogEl = document.getElementById('catalog');
+  const statusEl = document.getElementById('status');
+  const favs = window.Storage.getFavorites();
+
+  statusEl.innerText = `${favs.length} сохраненных`;
+  catalogEl.innerHTML = '';
+
+  if (favs.length === 0) {
+    catalogEl.innerHTML = `
+      <div class="empty-state">
+        <h3>В избранном пока ничего нет</h3>
+        <p>Добавляйте понравившиеся дорамы кнопкой «В избранное» на странице просмотра</p>
+      </div>
+    `;
+    return;
+  }
+
+  favs.forEach(item => {
+    catalogEl.appendChild(createCard(item));
+  });
+}
+
+function loadHistory() {
+  document.getElementById('section-title').innerText = 'История просмотров';
+  showLoading(false);
+  const catalogEl = document.getElementById('catalog');
+  const statusEl = document.getElementById('status');
+  const history = window.Storage.getHistory();
+
+  statusEl.innerText = `${history.length} просмотренных`;
+  catalogEl.innerHTML = '';
+
+  if (history.length === 0) {
+    catalogEl.innerHTML = `
+      <div class="empty-state">
+        <h3>История просмотров пуста</h3>
+        <p>Начните смотреть любую дораму, и она появится здесь с сохранением позиции</p>
+      </div>
+    `;
+    return;
+  }
+
+  history.forEach(item => {
+    const card = createCard({
+      link: item.doramaUrl,
+      title: item.title,
+      poster: item.poster
+    }, {
+      episodeTitle: item.episodeTitle,
+      episodeLink: item.episodeLink,
+      currentTime: item.currentTime,
+      duration: item.duration
+    });
+
+    // Добавляем кнопку удаления записи (крестик)
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'card-delete-btn';
+    deleteBtn.title = 'Удалить из истории';
+    deleteBtn.innerHTML = '✕';
+    deleteBtn.onclick = (e) => {
+      e.stopPropagation();
+      window.Storage.removeFromHistory(item.doramaUrl);
+      loadHistory();
+    };
+    card.style.position = 'relative';
+    card.appendChild(deleteBtn);
+
+    catalogEl.appendChild(card);
+  });
+}
+
+async function searchDramas() {
+  const query = document.getElementById('search-input').value.trim();
+  if (!query) return;
+  
+  stopInfiniteScroll();
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  goBack();
+  showLoading(true, `Ищем «${query}»...`);
+  const catalogEl = document.getElementById('catalog');
+  catalogEl.innerHTML = '';
+  document.getElementById('section-title').innerText = `Поиск: ${query}`;
+  
+  const res = await window.api.searchDramas(query, currentProvider);
+  showLoading(false);
+  
+  const statusEl = document.getElementById('status');
+
+  if (!res.success) {
+    statusEl.innerText = 'Ошибка поиска';
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Ошибка выполнения поиска</h3><p>${res.error}</p></div>`;
+    return;
+  }
+
+  statusEl.innerText = `Найдено: ${res.items.length}`;
+  catalogEl.innerHTML = '';
+
+  if (res.items.length === 0) {
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Ничего не нашлось</h3><p>Попробуйте изменить поисковый запрос</p></div>`;
+    return;
+  }
+
+  res.items.forEach(item => {
+    catalogEl.appendChild(createCard(item));
+  });
+}
+
+async function openActor(actorUrl, actorName) {
+  stopInfiniteScroll();
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  goBack();
+  showLoading(true, `Загружаем дорамы с актёром ${actorName}...`);
+  const catalogEl = document.getElementById('catalog');
+  catalogEl.innerHTML = '';
+  document.getElementById('section-title').innerText = `Актёр: ${actorName}`;
+
+  const res = await window.api.fetchActorDramas(actorUrl);
+  showLoading(false);
+
+  const statusEl = document.getElementById('status');
+
+  if (!res.success) {
+    statusEl.innerText = 'Ошибка загрузки';
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${res.error}</p></div>`;
+    return;
+  }
+
+  const items = res.items || [];
+  statusEl.innerText = `${items.length} дорам`;
+  catalogEl.innerHTML = '';
+
+  if (items.length === 0) {
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>У этого актёра пока нет дорам в базе</p></div>`;
+    return;
+  }
+
+  items.forEach(item => {
+    catalogEl.appendChild(createCard(item));
+  });
+}
+
+async function openDorama(url, autoPlayEpisodeLink = null) {
+  document.getElementById('catalog').style.display = 'none';
+  document.getElementById('section-bar').style.display = 'none';
+  showLoading(true, 'Загружаем дораму и серии...');
+
+  const res = await window.api.fetchDetails(url, currentProvider);
+  showLoading(false);
+
+  if (!res.success) {
+    alert('Ошибка при загрузке: ' + res.error);
+    goBack();
+    return;
+  }
+
+  currentDetails = res;
+  document.getElementById('details-view').style.display = 'flex';
+  
+  document.getElementById('dorama-title').innerText = res.title;
+  document.getElementById('dorama-desc').innerHTML = res.description || 'Описание отсутствует.';
+  
+  const posterImg = document.getElementById('detail-poster');
+  if (res.poster) {
+    posterImg.src = res.poster;
+    posterImg.style.cursor = 'zoom-in';
+    posterImg.onclick = () => openLightbox(res.poster);
+    document.getElementById('hero-poster-container').style.display = 'block';
+  } else {
+    document.getElementById('hero-poster-container').style.display = 'none';
+  }
+
+  updateFavButton();
+
+  const favBtn = document.getElementById('fav-btn');
+  favBtn.onclick = () => {
+    window.Storage.toggleFavorite({
+      link: res.doramaUrl,
+      title: res.title,
+      poster: res.poster
+    });
+    updateFavButton();
+  };
+
+  // Кадры
+  const framesSection = document.getElementById('frames-section');
+  const framesContainer = document.getElementById('frames-container');
+  framesContainer.innerHTML = '';
+  if (res.frames && res.frames.length > 0) {
+    framesSection.style.display = 'flex';
+    res.frames.forEach(frameUrl => {
+      const frameDiv = document.createElement('div');
+      frameDiv.className = 'frame-item';
+      frameDiv.style.cursor = 'zoom-in';
+      frameDiv.innerHTML = `<img src="${frameUrl}" alt="Кадр" onerror="this.parentElement.style.display='none'">`;
+      frameDiv.onclick = () => openLightbox(frameUrl);
+      framesContainer.appendChild(frameDiv);
+    });
+  } else {
+    framesSection.style.display = 'none';
+  }
+
+  // Актеры
+  const actorsSection = document.getElementById('actors-section');
+  const actorsContainer = document.getElementById('actors-container');
+  actorsContainer.innerHTML = '';
+  if (res.actors && res.actors.length > 0) {
+    actorsSection.style.display = 'flex';
+    res.actors.forEach(actor => {
+      const actorDiv = document.createElement('div');
+      actorDiv.className = 'frame-item';
+      actorDiv.style.textAlign = 'center';
+      actorDiv.style.cursor = 'pointer';
+      actorDiv.innerHTML = `
+        <img src="${actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" style="width: 100px; height: 100px; border-radius: 50%; object-fit: cover; margin-bottom: 6px;" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
+        <div style="font-size: 13px; font-weight: 600; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px;" title="${actor.name}">${actor.name}</div>
+      `;
+      actorDiv.onclick = () => openActor(actor.link, actor.name);
+      actorsContainer.appendChild(actorDiv);
+    });
+  } else {
+    actorsSection.style.display = 'none';
+  }
+
+  // Похожие дорамы
+  const similarSection = document.getElementById('similar-section');
+  const similarContainer = document.getElementById('similar-container');
+  similarContainer.innerHTML = '';
+  if (res.similar && res.similar.length > 0) {
+    similarSection.style.display = 'flex';
+    res.similar.forEach(item => {
+      similarContainer.appendChild(createCard(item));
+    });
+  } else {
+    similarSection.style.display = 'none';
+  }
+
+  // Серии
+  const episodesContainer = document.getElementById('episodes-container');
+  episodesContainer.innerHTML = '';
+
+  playerInstance.setContext(res, res.episodes);
+
+  if (res.episodes && res.episodes.length > 0) {
+    let targetEpIndex = 0;
+
+    res.episodes.forEach((ep, index) => {
+      if (autoPlayEpisodeLink && ep.link === autoPlayEpisodeLink) {
+        targetEpIndex = index;
+      }
+      const btn = document.createElement('button');
+      btn.className = 'episode-btn';
+      btn.innerText = ep.title || `Серия ${index + 1}`;
+      btn.onclick = () => {
+        document.querySelectorAll('.episode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        playEpisode(ep);
+      };
+      episodesContainer.appendChild(btn);
+    });
+
+    const epButtons = episodesContainer.querySelectorAll('.episode-btn');
+    if (epButtons[targetEpIndex]) {
+      epButtons[targetEpIndex].click();
+    }
+  } else {
+    episodesContainer.innerHTML = '<div style="color: var(--text-subtle);">Серии пока не найдены</div>';
+  }
+}
+
+function updateFavButton() {
+  if (!currentDetails) return;
+  const favBtn = document.getElementById('fav-btn');
+  const isFav = window.Storage.isFavorite(currentDetails.doramaUrl);
+  if (isFav) {
+    favBtn.classList.add('favorited');
+    favBtn.innerHTML = '★ В избранном';
+  } else {
+    favBtn.classList.remove('favorited');
+    favBtn.innerHTML = '☆ В избранное';
+  }
+}
+
+async function playEpisode(episode) {
+  const video = document.getElementById('video');
+  video.pause();
+  
+  const payload = {
+    ...episode,
+    providerId: currentDetails ? currentDetails.providerId : currentProvider
+  };
+  const res = await window.api.fetchStream(payload, currentProvider);
+  if (!res.success || !res.videoUrl) {
+    alert('Не удалось получить видеопоток для этой серии: ' + (res.error || 'попробуйте позже'));
+    return;
+  }
+  playerInstance.loadStream(res.videoUrl, episode);
+}
+
+function goBack() {
+  document.getElementById('details-view').style.display = 'none';
+  document.getElementById('catalog').style.display = 'grid';
+  document.getElementById('section-bar').style.display = 'flex';
+  if (playerInstance) {
+    playerInstance.destroy();
+  }
+}
+
+function showLoading(show, text = 'Загрузка...') {
+  const loader = document.getElementById('loading');
+  const loadingText = document.getElementById('loading-text');
+  const catalogEl = document.getElementById('catalog');
+
+  if (loadingText) loadingText.innerText = text;
+  loader.style.display = show ? 'flex' : 'none';
+
+  if (show && catalogEl && catalogEl.children.length === 0) {
+    catalogEl.innerHTML = '';
+    for (let i = 0; i < 10; i++) {
+      const skeleton = document.createElement('div');
+      skeleton.className = 'skeleton-card';
+      skeleton.innerHTML = `
+        <div class="skeleton-thumb"></div>
+        <div class="skeleton-body">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line short"></div>
+        </div>
+      `;
+      catalogEl.appendChild(skeleton);
+    }
+  }
+}
+
+function openSettingsModal() {
+  const modal = document.getElementById('settings-modal');
+  const select = document.getElementById('setting-download-mode');
+  if (select) {
+    select.value = localStorage.getItem('player_download_mode') || 'stream';
+  }
+  const lenInput = document.getElementById('setting-hls-max-buffer-length');
+  if (lenInput) {
+    lenInput.value = localStorage.getItem('hls_max_buffer_length') || '7200';
+  }
+  const sizeEl = document.getElementById('setting-hls-max-buffer-size');
+  if (sizeEl) {
+    sizeEl.value = localStorage.getItem('hls_max_buffer_size_mb') || '1024';
+  }
+  const backEl = document.getElementById('setting-hls-back-buffer');
+  if (backEl) {
+    backEl.value = localStorage.getItem('hls_back_buffer_length') || 'Infinity';
+  }
+  if (modal) modal.classList.add('open');
+}
+
+function onDownloadModeChanged(mode) {
+  localStorage.setItem('player_download_mode', mode);
+}
+
+function onHlsBufferSettingChanged() {
+  const lenEl = document.getElementById('setting-hls-max-buffer-length');
+  const sizeEl = document.getElementById('setting-hls-max-buffer-size');
+  const backEl = document.getElementById('setting-hls-back-buffer');
+
+  if (lenEl) {
+    const val = Math.max(30, parseInt(lenEl.value, 10) || 7200);
+    lenEl.value = val;
+    localStorage.setItem('hls_max_buffer_length', String(val));
+  }
+  if (sizeEl) {
+    const val = Math.max(60, parseInt(sizeEl.value, 10) || 1024);
+    sizeEl.value = val;
+    localStorage.setItem('hls_max_buffer_size_mb', String(val));
+  }
+  if (backEl) {
+    localStorage.setItem('hls_back_buffer_length', backEl.value || 'Infinity');
+  }
+}
+
+function closeSettingsModal() {
+  const modal = document.getElementById('settings-modal');
+  if (modal) modal.classList.remove('open');
+}
+
+function onClearHistoryClicked() {
+  if (confirm('Вы действительно хотите полностью очистить историю просмотров?')) {
+    window.Storage.clearHistory();
+    closeSettingsModal();
+    const activeTab = document.querySelector('.tab-btn.active');
+    if (activeTab && activeTab.textContent.includes('История')) {
+      loadHistory();
+    }
+  }
+}
+
+function onClearFavoritesClicked() {
+  if (confirm('Вы действительно хотите удалить все дорамы из избранного?')) {
+    window.Storage.clearFavorites();
+    closeSettingsModal();
+    const activeTab = document.querySelector('.tab-btn.active');
+    if (activeTab && activeTab.textContent.includes('Избранное')) {
+      loadFavorites();
+    }
+  }
+}
+
+async function onClearCacheClicked() {
+  if (confirm('Сбросить кэш приложения? Данные каталога будут загружены заново с серверов.')) {
+    try {
+      await window.api.clearCache();
+      closeSettingsModal();
+      alert('Кэш приложения успешно очищен!');
+      const activeTab = document.querySelector('.tab-btn.active');
+      if (activeTab) {
+        activeTab.click();
+      } else {
+        goHome();
+      }
+    } catch (e) {
+      alert('Ошибка при очистке кэша: ' + e.message);
+    }
+  }
+}
+
+// Увеличение картинок (Lightbox)
+function openLightbox(imgUrl) {
+  if (!imgUrl) return;
+  const modal = document.getElementById('lightbox-modal');
+  const img = document.getElementById('lightbox-img');
+  if (modal && img) {
+    img.src = imgUrl;
+    modal.classList.add('open');
+  }
+}
+
+function closeLightbox() {
+  const modal = document.getElementById('lightbox-modal');
+  if (modal) {
+    modal.classList.remove('open');
+  }
+}
+
+// Инициализация при старте
+window.addEventListener('DOMContentLoaded', async () => {
+  await window.Storage.init();
+  const select = document.getElementById('provider-select');
+  if (select) {
+    select.value = currentProvider;
+  }
+  initPlayer();
+  loadCatalog('new');
+});

@@ -1,0 +1,131 @@
+# ==============================================================================
+# Зависимости и менеджеры пакетов
+# ==============================================================================
+node_modules/
+.npm/
+.yarn/
+.pnpm-store/
+
+# ==============================================================================
+# Сборка, релизы Electron и кэши
+# ==============================================================================
+dist/
+build/
+out/
+release/
+*.dmg
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.rpm
+*.snap
+*.blockmap
+*.zip
+*.tar.gz
+.cache/
+.parcel-cache/
+.vite/
+.turbo/
+coverage/
+.nyc_output/
+__pycache__/
+*.py[cod]
+
+# ==============================================================================
+# Логи и пользовательские данные рантайма
+# ==============================================================================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+happyend_user_data.json
+
+# ==============================================================================
+# Секреты и переменные окружения
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.p12
+
+# ==============================================================================
+# Системные файлы ОС
+# ==============================================================================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*~
+.Trash-*
+
+# ==============================================================================
+# IDE и редакторы кода
+# ==============================================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*.swn
+*.sublime-workspace
+*.sublime-project
+
+# ==============================================================================
+# Файлы и папки ИИ-агентов (AI Agents & Assistants)
+# ==============================================================================
+.gemini/
+GEMINI.md
+.antigravity/
+.agent/
+.agents/
+.cursor/
+.cursorrules
+.cursorignore
+.cursorindexingignore
+.claude/
+CLAUDE.md
+AGENTS.md
+.codex/
+.windsurf/
+.windsurfrules
+.aider*
+.cline/
+.clinerules
+.roo/
+.roorules
+.kilocode/
+.continue/
+.amazonq/
+.tabnine/
+.codeium/
+copilot-instructions.md
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+.github/agents/
+
+# ==============================================================================
+# Временные, тестовые и отладочные файлы разработки
+# ==============================================================================
+src/providers/scratch_*.js
+scratch_*
+*.scratch.*
+sample_*.html
+typescript
+test_*.js
+engine.js
+scripts/copy-logo.js
+assets/Gemini_Generated_Image_*
+*.tmp
+*.temp
+*.bak
+*.orig

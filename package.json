@@ -1,0 +1,62 @@
+{
+  "name": "happy-end-desktop",
+  "version": "1.10.44",
+  "description": "All your favorite series and movies in one place without ads and subscriptions",
+  "main": "main.js",
+  "author": "HappyEnd Contributors",
+  "license": "MIT",
+  "keywords": [
+    "electron",
+    "desktop",
+    "streaming",
+    "hls",
+    "dorama",
+    "series",
+    "video-player",
+    "happyend"
+  ],
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "hls.js": "^1.5.17",
+    "node-fetch": "^2.7.0"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.happyend.desktop",
+    "productName": "HappyEnd",
+    "executableName": "HappyEnd",
+    "icon": "assets/icon.png",
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.entertainment",
+      "target": [
+        "dmg",
+        "dir"
+      ],
+      "extendInfo": {
+        "CFBundleName": "HappyEnd",
+        "CFBundleDisplayName": "HappyEnd",
+        "CFBundleIdentifier": "com.happyend.desktop"
+      }
+    },
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "icon": "assets/icon.png"
+    }
+  }
+}

@@ -1,0 +1,775 @@
+// Модуль воспроизведения видео, интеграция с Hls.js, многопоточная предзагрузка сегментов, управление качеством и хоткеи
+
+/**
+ * Многопоточный предзагрузчик HLS-сегментов (fLoader для Hls.js).
+ * Загружает до `concurrency` сегментов вперёд параллельно, кэширует их в памяти
+ * и мгновенно отдаёт Hls.js при запросе, существенно ускоряя буферизацию.
+ */
+class ParallelHlsFragmentLoader {
+  constructor(config) {
+    this.DefaultLoader = window.Hls.DefaultConfig.loader;
+    this.innerLoader = new this.DefaultLoader(config);
+    this.stats = this.innerLoader.stats;
+    this.context = null;
+  }
+
+  static getCache(hlsInstance) {
+    if (!hlsInstance._parallelFragCache) {
+      hlsInstance._parallelFragCache = {
+        cache: new Map(),       // url -> { data: ArrayBuffer, stats }
+        inFlight: new Map(),    // url -> Promise<{ data: ArrayBuffer, stats }>
+        controllers: new Set(), // активные AbortController для отмены при сбросе
+        retries: new Map(),     // url -> количество повторных попыток при сбое
+        delivered: new Set(),   // URL, уже отданные в Hls.js
+        queue: [],              // очередь URL на предзагрузку
+        activeCount: 0,
+        maxConcurrency: 6,      // количество потоков (6 в обычном режиме, 20 в режиме полной предзагрузки)
+        maxCacheEntries: 20,    // максимум сегментов в памяти (в режиме 20 потоков увеличивается до всей серии)
+        fullSeriesMode: false,  // режим скачивания всей серии в фоне (до 100%, даже на паузе)
+        playlistInitialized: false,
+        totalSegments: 0,
+        completedSegments: 0,
+        onProgress: null,
+        playlistUrls: [],       // упорядоченный список URL сегментов текущего плейлиста
+        aborted: false
+      };
+    }
+    return hlsInstance._parallelFragCache;
+  }
+
+  static resetCache(hlsInstance) {
+    if (!hlsInstance || !hlsInstance._parallelFragCache) return;
+    const state = hlsInstance._parallelFragCache;
+    state.aborted = true;
+    for (const ctrl of state.controllers) {
+      try { ctrl.abort(); } catch (e) {}
+    }
+    state.controllers.clear();
+    state.cache.clear();
+    state.inFlight.clear();
+    state.retries.clear();
+    state.delivered.clear();
+    state.queue = [];
+    state.playlistUrls = [];
+    state.activeCount = 0;
+    state.playlistInitialized = false;
+    state.totalSegments = 0;
+    state.completedSegments = 0;
+    state.onProgress = null;
+  }
+
+  static configureFullSeriesMode(hlsInstance, concurrency, onProgress) {
+    const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
+    const enabled = concurrency > 0;
+    state.fullSeriesMode = enabled;
+    state.maxConcurrency = enabled ? concurrency : 6;
+    state.maxCacheEntries = enabled ? 5000 : 20;
+    state.onProgress = onProgress || null;
+  }
+
+  static setPlaylistFragments(hlsInstance, fragments) {
+    const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
+    state.aborted = false;
+    const urls = Array.from(new Set((fragments || []).map(f => f && f.url).filter(Boolean)));
+    state.playlistUrls = urls;
+    state.totalSegments = urls.length;
+
+    // Запускаем полную постановку в очередь только один раз на плейлист (или добираем недостающие)
+    if (state.fullSeriesMode && urls.length > 0 && !state.playlistInitialized) {
+      state.playlistInitialized = true;
+      state.completedSegments = 0;
+      state.queue = urls.filter(u => !state.cache.has(u) && !state.inFlight.has(u) && !state.delivered.has(u));
+      ParallelHlsFragmentLoader.pumpQueue(state);
+    }
+  }
+
+  static schedulePrefetch(hlsInstance, currentUrl) {
+    const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
+    if (state.aborted || !state.playlistUrls.length || !currentUrl) return;
+    // В режиме полной предзагрузки вся серия уже в очереди — добирать окном не нужно
+    if (state.fullSeriesMode) return;
+
+    const idx = state.playlistUrls.indexOf(currentUrl);
+    if (idx === -1) return;
+
+    // Берём следующие 10 сегментов вперёд, чтобы все 6 потоков были постоянно загружены
+    const lookahead = 10;
+    for (let i = 1; i <= lookahead; i++) {
+      const nextUrl = state.playlistUrls[idx + i];
+      if (!nextUrl) break;
+      if (state.cache.has(nextUrl) || state.inFlight.has(nextUrl) || state.queue.includes(nextUrl)) {
+        continue;
+      }
+      state.queue.push(nextUrl);
+    }
+
+    ParallelHlsFragmentLoader.pumpQueue(state);
+  }
+
+  static pumpQueue(state) {
+    while (!state.aborted && state.activeCount < state.maxConcurrency && state.queue.length > 0) {
+      const url = state.queue.shift();
+      if (!url || state.cache.has(url) || state.inFlight.has(url) || state.delivered.has(url)) continue;
+
+      state.activeCount++;
+      const tRequest = performance.now();
+      const controller = new AbortController();
+      state.controllers.add(controller);
+      // Таймаут 15 сек на сегмент, чтобы зависшие соединения CDN не блокировали воркеры
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+      const promise = fetch(url, { mode: 'cors', credentials: 'omit', signal: controller.signal })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const tFirst = performance.now();
+          const data = await res.arrayBuffer();
+          const tLoad = performance.now();
+          const entry = {
+            data,
+            size: data.byteLength,
+            tRequest,
+            tFirst,
+            tLoad
+          };
+          if (!state.aborted) {
+            // Ограничиваем размер кэша (LRU-вытеснение самых старых)
+            if (state.cache.size >= state.maxCacheEntries) {
+              const oldestKey = state.cache.keys().next().value;
+              if (oldestKey) state.cache.delete(oldestKey);
+            }
+            const isNew = !state.cache.has(url);
+            state.cache.set(url, entry);
+            if (isNew) {
+              state.completedSegments++;
+              if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
+                state.onProgress(state.completedSegments, state.totalSegments);
+              }
+            }
+          }
+          return entry;
+        })
+        .catch(() => {
+          // При ошибке или таймауте возвращаем сегмент в конец очереди (до 3 попыток)
+          if (!state.aborted) {
+            const attempts = (state.retries.get(url) || 0) + 1;
+            state.retries.set(url, attempts);
+            if (attempts <= 3) {
+              state.queue.push(url);
+            } else {
+              // После 3 неудач считаем сегмент завершённым, чтобы счётчик не зависал вечно
+              state.completedSegments++;
+              if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
+                state.onProgress(state.completedSegments, state.totalSegments);
+              }
+            }
+          }
+          return null;
+        })
+        .finally(() => {
+          clearTimeout(timeoutId);
+          state.controllers.delete(controller);
+          state.inFlight.delete(url);
+          state.activeCount--;
+          ParallelHlsFragmentLoader.pumpQueue(state);
+        });
+
+      state.inFlight.set(url, promise);
+    }
+  }
+
+  load(context, config, callbacks) {
+    this.context = context;
+    const hlsInstance = config && config._hlsInstance;
+    const url = context && context.url;
+
+    // Если сегмент не из основного потока или нет привязки — используем стандартный загрузчик
+    if (!hlsInstance || !url || (context.type !== 'fragment' && !context.frag)) {
+      return this.innerLoader.load(context, config, callbacks);
+    }
+
+    const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
+    // Запускаем параллельную предзагрузку следующих сегментов
+    ParallelHlsFragmentLoader.schedulePrefetch(hlsInstance, url);
+
+    const deliverEntry = (entry) => {
+      if (!entry || !entry.data) {
+        return this.innerLoader.load(context, config, callbacks);
+      }
+      // Удаляем из кэша после выдачи (Hls.js уже поместит его в SourceBuffer)
+      state.cache.delete(url);
+      state.delivered.add(url);
+
+      const stats = this.stats;
+      stats.aborted = false;
+      stats.loaded = entry.size;
+      stats.total = entry.size;
+      if (stats.loading) {
+        stats.loading.start = entry.tRequest;
+        stats.loading.first = entry.tFirst;
+        stats.loading.end = entry.tLoad;
+      }
+      if (callbacks && callbacks.onSuccess) {
+        callbacks.onSuccess({ url, data: entry.data }, stats, context, null);
+      }
+    };
+
+    // 1. Сегмент уже предзагружен в кэше
+    if (state.cache.has(url)) {
+      const entry = state.cache.get(url);
+      // Отдаём асинхронно на следующем микротаске, как ожидает Hls.js
+      Promise.resolve().then(() => deliverEntry(entry));
+      return;
+    }
+
+    // 2. Сегмент прямо сейчас качается в одном из параллельных потоков
+    if (state.inFlight.has(url)) {
+      state.inFlight.get(url).then((entry) => {
+        if (this.stats.aborted) return;
+        deliverEntry(entry);
+      });
+      return;
+    }
+
+    // 3. Fallback на стандартный загрузчик Hls.js (например, первый сегмент или при перемотке)
+    return this.innerLoader.load(context, config, callbacks);
+  }
+
+  abort() {
+    if (this.stats) this.stats.aborted = true;
+    if (this.innerLoader) this.innerLoader.abort();
+  }
+
+  destroy() {
+    if (this.innerLoader) this.innerLoader.destroy();
+  }
+}
+
+class DoramaPlayer {
+  constructor(videoElement, options = {}) {
+    this.video = videoElement;
+    this.hls = null;
+    this.currentEpisode = null;
+    this.currentDorama = null;
+    this.episodesList = [];
+    this.onEpisodeChange = options.onEpisodeChange || (() => {});
+    this.qualitySelector = options.qualitySelector || null;
+    this.resumeToast = options.resumeToast || null;
+    this.mp4SessionId = null;
+    this.mp4PollTimer = null;
+    this.loadToken = 0;
+
+    this.initListeners();
+  }
+
+  initListeners() {
+    // Сохранение прогресса при воспроизведении каждые несколько секунд
+    let lastSave = 0;
+    this.video.addEventListener('timeupdate', () => {
+      const now = Date.now();
+      if (now - lastSave > 3000 && this.video.duration > 0 && this.currentEpisode) {
+        lastSave = now;
+        window.Storage.savePlaybackTime(
+          this.currentEpisode.link,
+          this.video.currentTime,
+          this.video.duration
+        );
+
+        if (this.currentDorama) {
+          window.Storage.saveHistory({
+            doramaUrl: this.currentDorama.doramaUrl,
+            title: this.currentDorama.title,
+            poster: this.currentDorama.poster,
+            episodeTitle: this.currentEpisode.title,
+            episodeLink: this.currentEpisode.link,
+            currentTime: Math.floor(this.video.currentTime),
+            duration: Math.floor(this.video.duration)
+          });
+        }
+      }
+    });
+
+    // Автопереход к следующей серии при завершении
+    this.video.addEventListener('ended', () => {
+      this.playNextEpisode();
+    });
+
+    // Глобальные горячие клавиши для видеоплеера
+    window.addEventListener('keydown', (e) => {
+      // Игнорируем ввод в поле поиска
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      
+      const detailsView = document.getElementById('details-view');
+      if (detailsView && detailsView.style.display === 'none') return;
+
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault();
+          this.togglePlay();
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          this.seek(-10);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          this.seek(10);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          this.changeVolume(0.1);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          this.changeVolume(-0.1);
+          break;
+        case 'KeyF':
+          e.preventDefault();
+          this.toggleFullscreen();
+          break;
+        case 'KeyM':
+          e.preventDefault();
+          this.video.muted = !this.video.muted;
+          break;
+        case 'KeyN':
+          e.preventDefault();
+          this.playNextEpisode();
+          break;
+        case 'KeyP':
+          e.preventDefault();
+          this.playPrevEpisode();
+          break;
+      }
+    });
+  }
+
+  togglePlay() {
+    if (this.video.paused) {
+      this.video.play().catch(() => {});
+    } else {
+      this.video.pause();
+    }
+  }
+
+  seek(seconds) {
+    if (!this.video.duration) return;
+    this.video.currentTime = Math.max(0, Math.min(this.video.duration, this.video.currentTime + seconds));
+  }
+
+  changeVolume(delta) {
+    this.video.volume = Math.max(0, Math.min(1, this.video.volume + delta));
+  }
+
+  toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      if (this.video.requestFullscreen) {
+        this.video.requestFullscreen();
+      } else if (this.video.webkitRequestFullscreen) {
+        this.video.webkitRequestFullscreen();
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    }
+  }
+
+  setContext(dorama, episodes) {
+    this.currentDorama = dorama;
+    this.episodesList = episodes || [];
+  }
+
+  playEpisodeByIndex(index) {
+    if (index >= 0 && index < this.episodesList.length) {
+      const ep = this.episodesList[index];
+      this.onEpisodeChange(ep, index);
+    }
+  }
+
+  playNextEpisode() {
+    if (!this.currentEpisode || this.episodesList.length === 0) return;
+    const currentIndex = this.episodesList.findIndex(e => e.link === this.currentEpisode.link);
+    if (currentIndex > -1 && currentIndex + 1 < this.episodesList.length) {
+      this.playEpisodeByIndex(currentIndex + 1);
+    }
+  }
+
+  playPrevEpisode() {
+    if (!this.currentEpisode || this.episodesList.length === 0) return;
+    const currentIndex = this.episodesList.findIndex(e => e.link === this.currentEpisode.link);
+    if (currentIndex > 0) {
+      this.playEpisodeByIndex(currentIndex - 1);
+    }
+  }
+
+  destroy() {
+    this.loadToken = (this.loadToken || 0) + 1;
+    if (this.mp4PollTimer) {
+      clearInterval(this.mp4PollTimer);
+      this.mp4PollTimer = null;
+    }
+    if (this.mp4SessionId) {
+      const sid = this.mp4SessionId;
+      this.mp4SessionId = null;
+      if (window.api && window.api.stopMp4Proxy) {
+        window.api.stopMp4Proxy(sid).catch(() => {});
+      }
+    }
+    this.video.pause();
+    this.video.src = '';
+    this.hidePreloadUI();
+    if (this.hls) {
+      ParallelHlsFragmentLoader.resetCache(this.hls);
+      this.hls.destroy();
+      this.hls = null;
+    }
+  }
+
+  hidePreloadUI() {
+    const overlay = document.getElementById('preload-overlay');
+    const badge = document.getElementById('preload-badge');
+    if (overlay) overlay.style.display = 'none';
+    if (badge) badge.style.display = 'none';
+  }
+
+  getPrefetchConcurrency(mode) {
+    const map = {
+      prefetch5: 5,
+      prefetch10: 10,
+      prefetch20: 20,
+      prefetch50: 50
+    };
+    return map[mode] || 0;
+  }
+
+  showPreloadOverlay(concurrency, unitLabel = 'потоков') {
+    const overlay = document.getElementById('preload-overlay');
+    const titleEl = document.getElementById('preload-title');
+    const fill = document.getElementById('preload-bar-fill');
+    const stats = document.getElementById('preload-stats');
+    if (overlay) overlay.style.display = 'flex';
+    if (titleEl) titleEl.innerText = `Буферизация серии (${concurrency} ${unitLabel})...`;
+    if (fill) fill.style.width = '0%';
+    if (stats) stats.innerText = `0% • Подготовка ${concurrency} ${unitLabel}...`;
+  }
+
+  updatePreloadUI(completed, total, thresholdPercent = 5, concurrency = 20, unitName = 'сегментов') {
+    const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+    const overlay = document.getElementById('preload-overlay');
+    const fill = document.getElementById('preload-bar-fill');
+    const stats = document.getElementById('preload-stats');
+    const badge = document.getElementById('preload-badge');
+
+    if (fill) fill.style.width = `${percent}%`;
+    if (stats) stats.innerText = `${percent}% (${completed} из ${total} ${unitName})`;
+    if (badge) {
+      badge.style.display = 'block';
+      badge.innerText = percent >= 100 ? 'Кэш: 100% ✓' : `Скачивание (${concurrency}x): ${percent}%`;
+    }
+
+    if (percent >= thresholdPercent && overlay && overlay.style.display !== 'none') {
+      overlay.style.display = 'none';
+    }
+  }
+
+  async loadStream(streamUrl, episode) {
+    this.destroy();
+    const token = this.loadToken;
+    this.currentEpisode = episode;
+
+    const savedProgress = window.Storage.getPlaybackTime(episode.link);
+
+    const applyResume = () => {
+      if (savedProgress && savedProgress.currentTime > 10 && savedProgress.currentTime < (savedProgress.duration - 20)) {
+        this.video.currentTime = savedProgress.currentTime;
+        if (this.resumeToast) {
+          this.resumeToast(savedProgress.currentTime);
+        }
+      }
+      this.video.play().catch(() => {});
+    };
+
+    const downloadMode = localStorage.getItem('player_download_mode') || 'stream';
+    const prefetchConcurrency = this.getPrefetchConcurrency(downloadMode);
+    const isPrefetchMode = prefetchConcurrency > 0;
+
+    // Проверяем формат потока: HLS (.m3u8) или прямой видеофайл (MP4 и т.п.)
+    // Важно: у некоторых CDN (например, Kodik/solodcdn) в URL HLS-манифеста присутствует ".mp4" (360.mp4:hls:manifest.m3u8),
+    // поэтому приоритет проверки всегда должен быть у .m3u8.
+    const lowerUrl = streamUrl.toLowerCase();
+    const isHls = lowerUrl.includes('.m3u8') || lowerUrl.includes('/m3u8');
+    const isMp4 = !isHls;
+
+    if (isMp4) {
+      if (this.qualitySelector) this.qualitySelector.style.display = 'none';
+      if (!streamUrl) {
+        console.error('Stream URL is empty');
+        return;
+      }
+
+      let targetSrc = streamUrl;
+      const concurrency = isPrefetchMode ? prefetchConcurrency : 6;
+      let playbackStarted = !isPrefetchMode;
+
+      if (isPrefetchMode) {
+        this.showPreloadOverlay(concurrency);
+      }
+
+      // Проксируем MP4 через локальный многопоточный Range-прокси, чтобы режим загрузки работал и для прямых файлов
+      if (window.api && window.api.startMp4Proxy) {
+        try {
+          const proxyRes = await window.api.startMp4Proxy({
+            streamUrl,
+            concurrency,
+            fullSeriesMode: isPrefetchMode
+          });
+          if (this.loadToken !== token) {
+            if (proxyRes && proxyRes.sessionId && window.api.stopMp4Proxy) {
+              window.api.stopMp4Proxy(proxyRes.sessionId).catch(() => {});
+            }
+            return;
+          }
+          if (proxyRes && proxyRes.success && proxyRes.supported && proxyRes.proxyUrl) {
+            targetSrc = proxyRes.proxyUrl;
+            this.mp4SessionId = proxyRes.sessionId;
+          }
+        } catch (err) {
+          console.warn('[Mp4Proxy] Fallback на прямую загрузку:', err);
+        }
+      }
+
+      const startVideoPlayback = () => {
+        if (this.loadToken !== token) return;
+        this.video.src = targetSrc;
+        this.video.load();
+
+        this.video.addEventListener('loadedmetadata', () => {
+          applyResume();
+        }, { once: true });
+
+        this.video.onerror = () => {
+          console.error('HTML5 Video Error:', this.video.error);
+          // Если проксированный поток не воспроизвелся, пробуем прямой URL
+          if (targetSrc !== streamUrl && this.loadToken === token) {
+            console.warn('[Mp4Proxy] Ошибка воспроизведения через прокси, откат на прямой URL');
+            targetSrc = streamUrl;
+            this.video.src = streamUrl;
+            this.video.load();
+            this.video.play().catch(() => {});
+          }
+        };
+
+        this.video.play().catch(err => {
+          console.warn('Auto-play prevented:', err);
+        });
+      };
+
+      if (isPrefetchMode && this.mp4SessionId && window.api && window.api.getMp4ProxyProgress) {
+        const sid = this.mp4SessionId;
+        const pollProgress = async () => {
+          if (this.loadToken !== token || this.mp4SessionId !== sid) return;
+          const prog = await window.api.getMp4ProxyProgress(sid).catch(() => null);
+          if (!prog || prog.aborted || this.loadToken !== token) return;
+
+          this.updatePreloadUI(prog.completed, prog.total, 5, concurrency, 'частей');
+          const percent = prog.total > 0 ? (prog.completed / prog.total) * 100 : 0;
+
+          if (!playbackStarted && percent >= 5) {
+            playbackStarted = true;
+            const overlay = document.getElementById('preload-overlay');
+            if (overlay) overlay.style.display = 'none';
+            startVideoPlayback();
+          }
+
+          if (prog.total > 0 && prog.completed >= prog.total) {
+            if (this.mp4PollTimer) {
+              clearInterval(this.mp4PollTimer);
+              this.mp4PollTimer = null;
+            }
+          }
+        };
+
+        this.mp4PollTimer = setInterval(pollProgress, 250);
+        pollProgress();
+      } else {
+        // Если сервер не поддерживает Range или выбран потоковый режим — сразу запускаем воспроизведение
+        this.hidePreloadUI();
+        startVideoPlayback();
+      }
+    } else if (window.Hls && window.Hls.isSupported()) {
+      let playbackStarted = !isPrefetchMode;
+
+      const hlsBufferLen = Math.max(30, parseInt(localStorage.getItem('hls_max_buffer_length'), 10) || 7200);
+      const hlsBufferSizeMb = Math.max(60, parseInt(localStorage.getItem('hls_max_buffer_size_mb'), 10) || 1024);
+      const rawBackBuffer = localStorage.getItem('hls_back_buffer_length') || 'Infinity';
+      const hlsBackBuffer = rawBackBuffer === 'Infinity' ? Infinity : (parseInt(rawBackBuffer, 10) || 90);
+
+      const hlsConfig = {
+        capLevelToPlayerSize: true,
+        enableWorker: true,
+        autoStartLoad: !isPrefetchMode,
+        // Настройки буфера Hls.js из параметров приложения (по умолчанию 7200с, 1024 МБ, Infinity)
+        maxBufferLength: isPrefetchMode ? hlsBufferLen : 60,
+        maxMaxBufferLength: isPrefetchMode ? hlsBufferLen : 120,
+        maxBufferSize: isPrefetchMode ? hlsBufferSizeMb * 1000 * 1000 : 120 * 1000 * 1000,
+        backBufferLength: isPrefetchMode ? hlsBackBuffer : 90,
+        startFragPrefetch: true,
+        fLoader: ParallelHlsFragmentLoader
+      };
+
+      this.hls = new window.Hls(hlsConfig);
+      // Передаём ссылку на текущий экземпляр Hls в user-config для ParallelHlsFragmentLoader
+      this.hls.config._hlsInstance = this.hls;
+
+      if (isPrefetchMode) {
+        this.showPreloadOverlay(prefetchConcurrency);
+
+        ParallelHlsFragmentLoader.configureFullSeriesMode(this.hls, prefetchConcurrency, (completed, total) => {
+          this.updatePreloadUI(completed, total, 5, prefetchConcurrency);
+          const percent = total > 0 ? (completed / total) * 100 : 0;
+          if (!playbackStarted && percent >= 5) {
+            playbackStarted = true;
+            this.hls.startLoad(savedProgress && savedProgress.currentTime > 10 ? savedProgress.currentTime : 0);
+            applyResume();
+          }
+        });
+      }
+
+      this.hls.on(window.Hls.Events.LEVEL_LOADED, (event, data) => {
+        if (data && data.details && Array.isArray(data.details.fragments)) {
+          ParallelHlsFragmentLoader.setPlaylistFragments(this.hls, data.details.fragments);
+        }
+      });
+
+      this.hls.loadSource(streamUrl);
+      this.hls.attachMedia(this.video);
+
+      this.hls.on(window.Hls.Events.MANIFEST_PARSED, (event, data) => {
+        if (data.levels && data.levels.length > 1) {
+          this.setupQualitySelector(data.levels);
+        } else {
+          this.setupKodikQualitySelector(streamUrl);
+        }
+        if (!isPrefetchMode) {
+          applyResume();
+        }
+      });
+
+      this.hls.on(window.Hls.Events.ERROR, (event, data) => {
+        if (data.fatal) {
+          switch (data.type) {
+            case window.Hls.ErrorTypes.NETWORK_ERROR:
+              console.warn('HLS Network error, attempting recovery...');
+              this.hls.startLoad();
+              break;
+            case window.Hls.ErrorTypes.MEDIA_ERROR:
+              console.warn('HLS Media error, attempting recovery...');
+              this.hls.recoverMediaError();
+              break;
+            default:
+              console.error('Fatal HLS error, destroying player', data);
+              this.destroy();
+              break;
+          }
+        }
+      });
+    } else if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
+      this.video.src = streamUrl;
+      this.video.addEventListener('loadedmetadata', applyResume, { once: true });
+    } else {
+      this.video.src = streamUrl;
+      applyResume();
+    }
+  }
+
+  setupQualitySelector(levels) {
+    if (!this.qualitySelector) return;
+    this.qualitySelector.innerHTML = '';
+
+    if (!levels || levels.length <= 1) {
+      this.qualitySelector.style.display = 'none';
+      return;
+    }
+
+    this.qualitySelector.style.display = 'flex';
+
+    // Опция "Авто"
+    const autoBtn = document.createElement('button');
+    autoBtn.className = 'quality-btn active';
+    autoBtn.innerText = 'Авто';
+    autoBtn.onclick = () => {
+      if (this.hls) this.hls.currentLevel = -1;
+      this.updateQualityActiveBtn(autoBtn);
+    };
+    this.qualitySelector.appendChild(autoBtn);
+
+    levels.forEach((level, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'quality-btn';
+      btn.innerText = `${level.height || level.bitrate}p`;
+      btn.onclick = () => {
+        if (this.hls) this.hls.currentLevel = idx;
+        this.updateQualityActiveBtn(btn);
+      };
+      this.qualitySelector.appendChild(btn);
+    });
+  }
+
+  // Переключение качества для потоков Kodik/CDN, где качества разделены по URL (360.mp4 / 480.mp4 / 720.mp4)
+  setupKodikQualitySelector(streamUrl) {
+    if (!this.qualitySelector) return;
+    this.qualitySelector.innerHTML = '';
+
+    const match = streamUrl.match(/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i);
+    if (!match) {
+      this.qualitySelector.style.display = 'none';
+      return;
+    }
+
+    const currentQuality = match[1];
+    const qualities = ['360', '480', '720'];
+    if (currentQuality === '1080') qualities.push('1080');
+
+    this.currentKodikQuality = currentQuality;
+    this.qualitySelector.style.display = 'flex';
+
+    qualities.forEach(q => {
+      const btn = document.createElement('button');
+      btn.className = 'quality-btn' + (q === this.currentKodikQuality ? ' active' : '');
+      btn.innerText = `${q}p`;
+      btn.onclick = () => {
+        if (!this.hls || q === this.currentKodikQuality) return;
+        this.currentKodikQuality = q;
+        const nextUrl = streamUrl.replace(/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i, `/${q}$2`);
+        const savedTime = this.video.currentTime || 0;
+        const wasPlaying = !this.video.paused;
+
+        this.updateQualityActiveBtn(btn);
+
+        // Сбрасываем кэш предзагрузки перед сменой качества и загружаем новый поток
+        ParallelHlsFragmentLoader.resetCache(this.hls);
+        const downloadMode = localStorage.getItem('player_download_mode') || 'stream';
+        const prefetchConcurrency = this.getPrefetchConcurrency(downloadMode);
+        if (prefetchConcurrency > 0) {
+          ParallelHlsFragmentLoader.configureFullSeriesMode(this.hls, prefetchConcurrency, (completed, total) => {
+            this.updatePreloadUI(completed, total, 5, prefetchConcurrency);
+          });
+        }
+        this.hls.off(window.Hls.Events.MANIFEST_PARSED);
+        this.hls.loadSource(nextUrl);
+        this.hls.once(window.Hls.Events.MANIFEST_PARSED, () => {
+          if (savedTime > 0) this.video.currentTime = savedTime;
+          if (wasPlaying) this.video.play().catch(() => {});
+        });
+      };
+      this.qualitySelector.appendChild(btn);
+    });
+  }
+
+  updateQualityActiveBtn(activeBtn) {
+    if (!this.qualitySelector) return;
+    this.qualitySelector.querySelectorAll('.quality-btn').forEach(b => b.classList.remove('active'));
+    activeBtn.classList.add('active');
+  }
+}
+
+window.DoramaPlayer = DoramaPlayer;

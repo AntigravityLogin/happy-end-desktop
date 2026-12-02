@@ -1,0 +1,422 @@
+const { BrowserWindow } = require('electron');
+const cheerio = require('cheerio');
+const vm = require('vm');
+const fetch = require('node-fetch');
+const DoramaStreamExtractor = require('../../extractor');
+
+const BASE_URL = 'https://doramy.club';
+const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
+
+class DoramyClubProvider {
+  constructor() {
+    this.id = 'doramyclub';
+    this.name = 'DoramyClub';
+    this.baseUrl = BASE_URL;
+  }
+
+  async fetchHtmlViaElectron(url) {
+    return new Promise((resolve, reject) => {
+      let win = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true
+        }
+      });
+
+      let finished = false;
+      const cleanup = () => {
+        if (win) {
+          try { win.close(); } catch (e) {}
+          win = null;
+        }
+      };
+
+      const timeout = setTimeout(() => {
+        if (!finished) {
+          finished = true;
+          cleanup();
+          reject(new Error('Превышено время ожидания загрузки страницы в headless-браузере'));
+        }
+      }, 35000);
+
+      win.webContents.on('did-finish-load', async () => {
+        try {
+          const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
+          // Если заголовок пуст — это антибот-челлендж, ждём автоматического редиректа
+          if (!title || title.trim() === '') return;
+
+          await new Promise(r => setTimeout(r, 1200));
+          const html = await win.webContents.executeJavaScript('document.documentElement.innerHTML');
+          if (!finished) {
+            finished = true;
+            clearTimeout(timeout);
+            cleanup();
+            resolve(html);
+          }
+        } catch (err) {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timeout);
+            cleanup();
+            reject(err);
+          }
+        }
+      });
+
+      win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame) return;
+        if (!finished) {
+          finished = true;
+          clearTimeout(timeout);
+          cleanup();
+          reject(new Error(`Ошибка загрузки: ${errorDescription} (${errorCode})`));
+        }
+      });
+
+      win.loadURL(url).catch(err => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(timeout);
+          cleanup();
+          reject(err);
+        }
+      });
+    });
+  }
+
+  // Перехват реального .m3u8 потока из iframe Kodik через headless Electron BrowserWindow
+  async extractKodikStreamViaElectron(kodikUrl, refererUrl) {
+    return new Promise((resolve, reject) => {
+      let win = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+          partition: 'kodik-extractor'
+        }
+      });
+
+      let finished = false;
+      const cleanup = () => {
+        if (win) {
+          try { win.close(); } catch (e) {}
+          win = null;
+        }
+      };
+
+      const timeout = setTimeout(() => {
+        if (!finished) {
+          finished = true;
+          cleanup();
+          reject(new Error('Таймаут извлечения видеопотока из Kodik'));
+        }
+      }, 25000);
+
+      const webRequest = win.webContents.session.webRequest;
+      const beforeRequestListener = (details, callback) => {
+        const u = details.url;
+        if (!finished && (u.includes('.m3u8') || u.includes('.mp4:'))) {
+          finished = true;
+          clearTimeout(timeout);
+          try { webRequest.onBeforeRequest(null); } catch (e) {}
+          this.pickHighestQualityUrl(u).then(bestUrl => {
+            setTimeout(cleanup, 50);
+            resolve(bestUrl);
+          }).catch(() => {
+            setTimeout(cleanup, 50);
+            resolve(u);
+          });
+        }
+        callback({});
+      };
+      webRequest.onBeforeRequest(beforeRequestListener);
+
+      win.webContents.on('did-finish-load', async () => {
+        if (finished) return;
+        try {
+          await new Promise(r => setTimeout(r, 1000));
+          if (finished || !win) return;
+          await win.webContents.executeJavaScript(`
+            const btn = document.querySelector('.play_button, .vjs-big-play-button, button, #play');
+            if (btn) btn.click();
+          `).catch(() => {});
+        } catch (e) {}
+      });
+
+      win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame || finished) return;
+        if (errorCode === -3 || errorCode === -2) return;
+        finished = true;
+        clearTimeout(timeout);
+        try { webRequest.onBeforeRequest(null); } catch (e) {}
+        cleanup();
+        reject(new Error(`Ошибка загрузки плеера Kodik: ${errorDescription} (${errorCode})`));
+      });
+
+      win.loadURL(kodikUrl, { httpReferrer: 'https://doramy.club/' }).catch(err => {
+        if (!finished && err && err.code !== 'ERR_ABORTED' && err.code !== 'ERR_FAILED') {
+          finished = true;
+          clearTimeout(timeout);
+          try { webRequest.onBeforeRequest(null); } catch (e) {}
+          cleanup();
+          reject(err);
+        }
+      });
+    });
+  }
+
+  // Проверяем доступные качества на CDN (1080 -> 720 -> 480 -> 360) и возвращаем максимальное
+  async pickHighestQualityUrl(streamUrl) {
+    if (!/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i.test(streamUrl)) {
+      return streamUrl;
+    }
+    const candidates = ['1080', '720', '480', '360'];
+    for (const q of candidates) {
+      const candidateUrl = streamUrl.replace(/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i, `/${q}$2`);
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const res = await fetch(candidateUrl, { method: 'HEAD', signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok) {
+          return candidateUrl;
+        }
+      } catch (e) {}
+    }
+    return streamUrl;
+  }
+
+  normalizeUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    let u = rawUrl.trim();
+    if (u.startsWith('//')) return 'https:' + u;
+    if (u.startsWith('http://') || u.startsWith('https://')) return u;
+    return 'https://' + u.replace(/^\/+/, '');
+  }
+
+  parseUvkEpisodes(html, doramaUrl) {
+    const episodes = [];
+    const seenLinks = new Set();
+
+    // Ищем все вызовы uvk.show([...], [...]) в HTML страницы
+    const uvkRegex = /uvk\.show\s*\(\s*(\[[\s\S]*?\])\s*,\s*(\[[\s\S]*?\])\s*\)/g;
+    let match;
+    while ((match = uvkRegex.exec(html)) !== null) {
+      try {
+        const seasons = vm.runInNewContext(match[1]);
+        const playlists = vm.runInNewContext(match[2]);
+        if (!Array.isArray(playlists)) continue;
+
+        playlists.forEach((group, groupIdx) => {
+          if (!Array.isArray(group)) return;
+          const groupName = Array.isArray(seasons) && seasons[groupIdx] ? String(seasons[groupIdx]).trim() : '';
+
+          // Исключаем группы/вкладки с субтитрами (оставляем только озвучку)
+          if (/субтитр|sub/i.test(groupName)) return;
+
+          group.forEach((encodedUrl, epIdx) => {
+            if (!encodedUrl) return;
+            const decoded = decodeURIComponent(String(encodedUrl));
+            const fullUrl = this.normalizeUrl(decoded);
+            if (!fullUrl || seenLinks.has(fullUrl)) return;
+            seenLinks.add(fullUrl);
+
+            const epNum = epIdx + 1;
+            const title = `Серия ${epNum}`;
+
+            episodes.push({
+              title,
+              link: fullUrl,
+              doramaUrl
+            });
+          });
+        });
+      } catch (e) {
+        console.warn('[DoramyClub] Не удалось распарсить uvk.show:', e.message);
+      }
+    }
+
+    return episodes;
+  }
+
+  parseCatalogItems(html) {
+    const $ = cheerio.load(html);
+    const items = [];
+    const seen = new Set();
+
+    $('a').each((i, el) => {
+      const href = $(el).attr('href') || '';
+      const titleEl = $(el).find('.pe-title').first();
+      let text = titleEl.length ? titleEl.text().trim() : $(el).text().trim();
+      const imgEl = $(el).find('img').first();
+      const img = imgEl.attr('src') || imgEl.attr('data-src') || '';
+
+      if (href && href.includes('doramy.club/') && href.endsWith('.html') && text.length > 2) {
+        if (!seen.has(href)) {
+          seen.add(href);
+          let fullLink = href.startsWith('http') ? href : this.baseUrl + (href.startsWith('/') ? '' : '/') + href;
+          let poster = img ? (img.startsWith('http') ? img : this.baseUrl + (img.startsWith('/') ? '' : '/') + img) : 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+
+          items.push({
+            title: text.replace(/^Дорама\s*/i, ''),
+            link: fullLink,
+            poster
+          });
+        }
+      }
+    });
+
+    return items;
+  }
+
+  async getCatalog(category = 'all', page = 1) {
+    if (category === 'new') {
+      // На главной doramy.club новинки загружаются со страниц /page/1 .. /page/5
+      if (page > 1) return [];
+
+      const pageNumbers = [1, 2, 3, 4, 5];
+      const pagesHtml = await Promise.all(
+        pageNumbers.map(p =>
+          this.fetchHtmlViaElectron(`${this.baseUrl}/page/${p}`).catch(err => {
+            console.warn(`[DoramyClub] Ошибка загрузки /page/${p}:`, err.message);
+            return '';
+          })
+        )
+      );
+
+      const items = [];
+      const seenLinks = new Set();
+
+      for (const html of pagesHtml) {
+        if (!html) continue;
+        for (const item of this.parseCatalogItems(html)) {
+          if (!seenLinks.has(item.link)) {
+            seenLinks.add(item.link);
+            items.push(item);
+          }
+        }
+      }
+
+      return items;
+    }
+
+    let url = `${this.baseUrl}/dorama/`;
+    if (page > 1) {
+      url = `${this.baseUrl}/dorama/page/${page}/`;
+    }
+
+    const html = await this.fetchHtmlViaElectron(url);
+    return this.parseCatalogItems(html);
+  }
+
+  async search(query) {
+    const searchUrl = `${this.baseUrl}/?s=${encodeURIComponent(query)}`;
+    const html = await this.fetchHtmlViaElectron(searchUrl);
+    return this.parseCatalogItems(html);
+  }
+
+  async getActorDramas(actorUrl) {
+    return { items: [], actorName: '' };
+  }
+
+  async getDetails(url) {
+    const html = await this.fetchHtmlViaElectron(url);
+    const $ = cheerio.load(html);
+
+    const title = $('h1').first().text().trim() || $('title').text().trim();
+    let poster = $('.poster img, .full-poster img, .single-poster img, .entry img').first().attr('src') || '';
+    if (!poster) {
+      poster = $('meta[property="og:image"]').attr('content') || '';
+    }
+    if (poster && !poster.startsWith('http')) {
+      poster = this.baseUrl + (poster.startsWith('/') ? '' : '/') + poster;
+    }
+
+    const descriptionEl = $('.description .infotext, .description [itemprop="description"], .infotext[itemprop="description"]').first();
+    let description = '';
+    if (descriptionEl.length) {
+      const paragraphs = descriptionEl.find('p').map((i, el) => $(el).text().trim()).get().filter(Boolean);
+      description = paragraphs.length > 0 ? paragraphs.join('<br><br>') : descriptionEl.text().trim();
+    } else {
+      description = $('.description, .full-text, .text, .content').not('.slice-btn').text().trim() || '';
+    }
+
+    // 1. Парсим список серий из uvk.show(...)
+    let episodes = this.parseUvkEpisodes(html, url);
+
+    // 2. Fallback: если uvk.show не найден, ищем iframe плеера
+    if (episodes.length === 0) {
+      $('iframe').each((i, el) => {
+        let epLink = $(el).attr('src') || $(el).attr('data-src') || '';
+        if (epLink && (epLink.includes('kodik') || epLink.includes('player') || epLink.includes('embed'))) {
+          episodes.push({
+            title: `Плеер ${episodes.length + 1}`,
+            link: this.normalizeUrl(epLink),
+            doramaUrl: url
+          });
+        }
+      });
+    }
+
+    if (episodes.length === 0) {
+      episodes.push({
+        title: 'Смотреть онлайн',
+        link: url,
+        doramaUrl: url
+      });
+    }
+
+    return {
+      success: true,
+      doramaUrl: url,
+      title,
+      poster: poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80',
+      description,
+      episodes
+    };
+  }
+
+  async getStream(episodePayload, episodeLink) {
+    let targetUrl = episodeLink || episodePayload;
+    let refererUrl = this.baseUrl;
+
+    if (typeof episodePayload === 'object' && episodePayload !== null) {
+      targetUrl = episodePayload.link || episodePayload.episodeLink || episodePayload.url || targetUrl;
+      if (episodePayload.doramaUrl) refererUrl = episodePayload.doramaUrl;
+    }
+
+    if (!targetUrl || typeof targetUrl !== 'string') {
+      throw new Error('Не указана ссылка на серию');
+    }
+
+    if (targetUrl.startsWith('//')) {
+      targetUrl = 'https:' + targetUrl;
+    } else if (!targetUrl.startsWith('http')) {
+      targetUrl = this.baseUrl + (targetUrl.startsWith('/') ? '' : '/') + targetUrl;
+    }
+
+    // Если ссылка ведёт на Kodik — извлекаем .m3u8 через headless Electron
+    if (targetUrl.includes('kodik')) {
+      return await this.extractKodikStreamViaElectron(targetUrl, refererUrl);
+    }
+
+    // Если передана сама страница doramy.club — загружаем через Electron и берём первый iframe Kodik
+    if (targetUrl.includes('doramy.club')) {
+      const html = await this.fetchHtmlViaElectron(targetUrl);
+      const uvkEpisodes = this.parseUvkEpisodes(html, targetUrl);
+      if (uvkEpisodes.length > 0 && uvkEpisodes[0].link.includes('kodik')) {
+        return await this.extractKodikStreamViaElectron(uvkEpisodes[0].link, targetUrl);
+      }
+      const $ = cheerio.load(html);
+      const iframeSrc = $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('src') || $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('data-src');
+      if (iframeSrc) {
+        return await this.extractKodikStreamViaElectron(this.normalizeUrl(iframeSrc), targetUrl);
+      }
+    }
+
+    return await streamExtractor.getStreamUrl(targetUrl);
+  }
+}
+
+module.exports = DoramyClubProvider;
