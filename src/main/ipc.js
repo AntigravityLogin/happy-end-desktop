@@ -197,9 +197,24 @@ function registerIpcHandlers() {
     const provider = providerManager.getProvider('doramyclub');
     if (provider && typeof provider.openInteractiveBrowser === 'function') {
       await provider.openInteractiveBrowser();
+      clearCache();
       return { success: true };
     }
     return { success: false, error: 'Provider not found' };
+  });
+
+  ipcMain.handle('doramyclub-import-cookie', async (event, cookieValue) => {
+    try {
+      const provider = providerManager.getProvider('doramyclub');
+      if (provider && typeof provider.importCookieAndTest === 'function') {
+        await provider.importCookieAndTest(cookieValue);
+        clearCache();
+        return { success: true };
+      }
+      return { success: false, error: 'Provider not found' };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
   });
 
   ipcMain.handle('doramyclub-open-external', async () => {

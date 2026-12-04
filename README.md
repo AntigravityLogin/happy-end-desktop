@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.6-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.7-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.7 (04.12.2026 — Антидетект для Cloudflare Turnstile и импорт cookie `cf_clearance` из Safari/браузера)
+- **Скрытие автоматизации в Electron:** В [`main.js`](main.js) добавлен флаг `--disable-blink-features=AutomationControlled`, а в [`src/providers/doramyclub.js`](src/providers/doramyclub.js) реализован stealth-инжект (`navigator.webdriver = undefined`, `window.chrome`) и автодетект прохождения проверки Cloudflare с автоматическим закрытием окна.
+- **Ручной импорт `cf_clearance`:** Если встроенный браузер всё равно не проходит проверку, в интерфейс добавлено поле для вставки cookie `cf_clearance` из системного браузера (например, Safari) с автоматической записью в постоянную сессию `persist:doramyclub` и сбросом кэша.
+- **Версионирование:** Версия обновлена до `1.11.7` в [`package.json`](package.json).
 
 ### Версия 1.11.6 (04.12.2026 — Добавлена кнопка открытия DoramyClub в штатном системном браузере)
 - **Открытие в системном браузере (`shell.openExternal`):** В блок состояния «Список пуст» для DoramyClub добавлена кнопка **«🌐 Открыть в системном браузере»**. Поскольку Cloudflare Turnstile иногда блокирует любые встроенные инстансы Chromium из-за отсутствия полных аппаратных токенов, открытие сайта в штатном браузере (Chrome / Safari) пользователя позволяет без проблем пройти проверку и снять блокировку.

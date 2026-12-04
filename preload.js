@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('api', {
   stopMp4Proxy: (sessionId) => ipcRenderer.invoke('stop-mp4-proxy', sessionId),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   solveDoramyCaptcha: () => ipcRenderer.invoke('doramyclub-solve-captcha'),
+  importDoramyCookie: (cookieValue) => ipcRenderer.invoke('doramyclub-import-cookie', cookieValue),
   openExternalBrowser: () => ipcRenderer.invoke('doramyclub-open-external')
 });

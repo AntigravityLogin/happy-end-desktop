@@ -1,10 +1,11 @@
-const { BrowserWindow, shell } = require('electron');
+const { BrowserWindow, shell, session } = require('electron');
 const cheerio = require('cheerio');
 const vm = require('vm');
 const fetch = require('node-fetch');
 const DoramaStreamExtractor = require('../../extractor');
 
 const BASE_URL = 'https://doramy.club';
+const DORAMY_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
 
 class DoramyClubProvider {
@@ -12,6 +13,33 @@ class DoramyClubProvider {
     this.id = 'doramyclub';
     this.name = 'DoramyClub';
     this.baseUrl = BASE_URL;
+  }
+
+  isChallengeHtml(title, html) {
+    const lowerTitle = (title || '').toLowerCase();
+    const lowerHtml = (html || '').toLowerCase();
+    return (
+      !lowerTitle.trim() ||
+      lowerTitle.includes('just a moment') ||
+      lowerTitle.includes('один момент') ||
+      lowerTitle.includes('проверка безопасности') ||
+      lowerTitle.includes('attention required') ||
+      lowerHtml.includes('challenges.cloudflare.com') ||
+      lowerHtml.includes('cf-turnstile') ||
+      lowerHtml.includes('__cf_chl_opt')
+    );
+  }
+
+  applyStealthAndSession(win) {
+    win.webContents.setUserAgent(DORAMY_USER_AGENT);
+    win.webContents.on('dom-ready', () => {
+      win.webContents.executeJavaScript(`
+        try {
+          Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+          if (!window.chrome) window.chrome = { runtime: {} };
+        } catch (e) {}
+      `).catch(() => {});
+    });
   }
 
   async fetchHtmlViaElectron(url) {
@@ -24,7 +52,7 @@ class DoramyClubProvider {
           partition: 'persist:doramyclub'
         }
       });
-      win.webContents.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+      this.applyStealthAndSession(win);
 
       let finished = false;
       const cleanup = () => {
@@ -45,11 +73,13 @@ class DoramyClubProvider {
       win.webContents.on('did-finish-load', async () => {
         try {
           const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
-          // Если заголовок пуст — это антибот-челлендж, ждём автоматического редиректа
-          if (!title || title.trim() === '') return;
+          // Если заголовок пуст или это страница проверки Cloudflare — ждём автоматического редиректа
+          if (!title || title.trim() === '' || title.toLowerCase().includes('just a moment') || title.toLowerCase().includes('один момент')) return;
 
           await new Promise(r => setTimeout(r, 1200));
           const html = await win.webContents.executeJavaScript('document.documentElement.innerHTML');
+          if (this.isChallengeHtml(title, html)) return;
+
           if (!finished) {
             finished = true;
             clearTimeout(timeout);
@@ -529,22 +559,69 @@ class DoramyClubProvider {
 
   async openInteractiveBrowser(url = 'https://doramy.club/') {
     return new Promise((resolve) => {
+      let resolved = false;
+      const done = () => {
+        if (!resolved) {
+          resolved = true;
+          resolve(true);
+        }
+      };
+
       let win = new BrowserWindow({
         show: true,
-        width: 1024,
-        height: 768,
+        width: 1100,
+        height: 800,
+        title: 'DoramyClub — Пройдите проверку безопасности',
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
           partition: 'persist:doramyclub'
         }
       });
-      win.webContents.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
+      this.applyStealthAndSession(win);
+
+      win.webContents.on('did-finish-load', async () => {
+        try {
+          const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
+          const html = await win.webContents.executeJavaScript('document.documentElement.innerHTML').catch(() => '');
+          if (!this.isChallengeHtml(title, html) && (html.includes('doramy.club') || html.includes('pe-title'))) {
+            // Проверка пройдена, куки сохранены в persist:doramyclub — закрываем окно
+            setTimeout(() => {
+              if (win && !win.isDestroyed()) {
+                try { win.close(); } catch (e) {}
+              }
+              done();
+            }, 1200);
+          }
+        } catch (e) {}
+      });
+
       win.loadURL(url);
       win.on('closed', () => {
-        resolve(true);
+        done();
       });
     });
+  }
+
+  async importCookieAndTest(cookieString) {
+    const ses = session.fromPartition('persist:doramyclub');
+    const cleanVal = (cookieString || '').trim().replace(/^cf_clearance=/i, '');
+    if (!cleanVal) {
+      throw new Error('Введите значение cookie cf_clearance');
+    }
+
+    await ses.cookies.set({
+      url: 'https://doramy.club',
+      name: 'cf_clearance',
+      value: cleanVal,
+      domain: '.doramy.club',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'no_restriction'
+    });
+
+    return { success: true };
   }
 
   async openExternalBrowser(url = 'https://doramy.club/') {

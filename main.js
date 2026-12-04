@@ -2,6 +2,9 @@ const { app, BrowserWindow } = require('electron');
 const path = require('path');
 const { registerIpcHandlers } = require('./src/main/ipc');
 
+// Скрываем флаг автоматизации от антибот-систем (Cloudflare Turnstile)
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+
 // Устанавливаем официальное имя приложения для системы и меню бара ДО готовности app
 app.name = 'HappyEnd';
 if (app.setPath && typeof app.setAsDefaultProtocolClient !== 'undefined') {
