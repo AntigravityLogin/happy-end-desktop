@@ -20,9 +20,11 @@ class DoramyClubProvider {
         show: false,
         webPreferences: {
           nodeIntegration: false,
-          contextIsolation: true
+          contextIsolation: true,
+          partition: 'persist:doramyclub'
         }
       });
+      win.webContents.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
 
       let finished = false;
       const cleanup = () => {
@@ -533,9 +535,11 @@ class DoramyClubProvider {
         height: 768,
         webPreferences: {
           nodeIntegration: false,
-          contextIsolation: true
+          contextIsolation: true,
+          partition: 'persist:doramyclub'
         }
       });
+      win.webContents.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
       win.loadURL(url);
       win.on('closed', () => {
         resolve(true);

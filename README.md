@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.3-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.4-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,10 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.4 (04.12.2026 — Настройка Chrome User-Agent и persist-сессии для обхода Cloudflare в DoramyClub)
+- **Обход блокировки Cloudflare Turnstile / Челленджей:** Во все окна Electron (`fetchHtmlViaElectron` и `openInteractiveBrowser`) провайдера DoramyClub добавлена постоянная сессия (`persist:doramyclub`) и реалистичный Chrome `User-Agent` (`Chrome/122.0.0.0`), что исключает детект приложения как бота и позволяет успешно проходить проверку безопасности и сохранять куки между сеансами.
+- **Версионирование:** Версия обновлена до `1.11.4` в [`package.json`](package.json).
 
 ### Версия 1.11.3 (04.12.2026 — Интерактивное прохождение капчи и защиты сайта DoramyClub)
 - **Интерактивный обход антибот-челленджей DoramyClub:** Если на источнике DoramyClub срабатывает защита или отображается сообщение «Список пуст», в блоке пустого состояния теперь отображается кнопка **«🛡️ Пройти капчу / проверку в браузере»**. По нажатию открывается интерактивное окно браузера с сайтом `doramy.club`, где пользователь может вручную решить капчу или пройти верификацию. После закрытия окна каталог автоматически обновляется.
