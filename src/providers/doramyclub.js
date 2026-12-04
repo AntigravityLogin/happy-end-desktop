@@ -1,4 +1,4 @@
-const { BrowserWindow } = require('electron');
+const { BrowserWindow, shell } = require('electron');
 const cheerio = require('cheerio');
 const vm = require('vm');
 const fetch = require('node-fetch');
@@ -545,6 +545,15 @@ class DoramyClubProvider {
         resolve(true);
       });
     });
+  }
+
+  async openExternalBrowser(url = 'https://doramy.club/') {
+    try {
+      await shell.openExternal(url);
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   }
 }
 

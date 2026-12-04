@@ -122,9 +122,14 @@ async function loadCatalog(category = 'new') {
   if (allItems.length === 0) {
     let extraBtn = '';
     if (currentProvider === 'doramyclub') {
-      extraBtn = `<button class="action-btn" style="margin-top: 15px; background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Пройти капчу / проверку в браузере</button>`;
+      extraBtn = `
+        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px; flex-wrap: wrap;">
+          <button class="action-btn" style="background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Проверить в окне Electron</button>
+          <button class="action-btn" style="background: #10b981; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="openDoramyExternal()">🌐 Открыть в системном браузере</button>
+        </div>
+      `;
     }
-    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>Попробуйте обновить страницу позже или пройти проверку защиты сайта</p>${extraBtn}</div>`;
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>Cloudflare защищает сайт doramy.club. Пройдите проверку в окне или системном браузере</p>${extraBtn}</div>`;
     return;
   }
 
@@ -808,6 +813,14 @@ async function solveDoramyCaptcha() {
   try {
     await window.api.solveDoramyCaptcha();
     goHome();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function openDoramyExternal() {
+  try {
+    await window.api.openExternalBrowser();
   } catch (e) {
     console.error(e);
   }

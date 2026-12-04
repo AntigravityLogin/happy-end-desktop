@@ -201,6 +201,14 @@ function registerIpcHandlers() {
     }
     return { success: false, error: 'Provider not found' };
   });
+
+  ipcMain.handle('doramyclub-open-external', async () => {
+    const provider = providerManager.getProvider('doramyclub');
+    if (provider && typeof provider.openExternalBrowser === 'function') {
+      return await provider.openExternalBrowser();
+    }
+    return { success: false, error: 'Provider not found' };
+  });
 }
 
 module.exports = { registerIpcHandlers };

@@ -15,5 +15,6 @@ contextBridge.exposeInMainWorld('api', {
   getMp4ProxyProgress: (sessionId) => ipcRenderer.invoke('get-mp4-proxy-progress', sessionId),
   stopMp4Proxy: (sessionId) => ipcRenderer.invoke('stop-mp4-proxy', sessionId),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
-  solveDoramyCaptcha: () => ipcRenderer.invoke('doramyclub-solve-captcha')
+  solveDoramyCaptcha: () => ipcRenderer.invoke('doramyclub-solve-captcha'),
+  openExternalBrowser: () => ipcRenderer.invoke('doramyclub-open-external')
 });
