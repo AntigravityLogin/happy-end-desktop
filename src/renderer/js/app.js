@@ -120,7 +120,11 @@ async function loadCatalog(category = 'new') {
   catalogEl.innerHTML = '';
 
   if (allItems.length === 0) {
-    catalogEl.innerHTML = '<div class="empty-state"><h3>Список пуст</h3><p>Попробуйте обновить страницу позже</p></div>';
+    let extraBtn = '';
+    if (currentProvider === 'doramyclub') {
+      extraBtn = `<button class="action-btn" style="margin-top: 15px; background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Пройти капчу / проверку в браузере</button>`;
+    }
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>Попробуйте обновить страницу позже или пройти проверку защиты сайта</p>${extraBtn}</div>`;
     return;
   }
 
@@ -797,6 +801,15 @@ async function openActorDramasFromModal() {
       btn.innerText = '🎬 Смотреть дорамы с этим актёром';
       btn.disabled = false;
     }
+  }
+}
+
+async function solveDoramyCaptcha() {
+  try {
+    await window.api.solveDoramyCaptcha();
+    goHome();
+  } catch (e) {
+    console.error(e);
   }
 }
 

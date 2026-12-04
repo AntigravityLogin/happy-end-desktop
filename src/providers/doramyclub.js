@@ -524,6 +524,24 @@ class DoramyClubProvider {
 
     return await streamExtractor.getStreamUrl(targetUrl);
   }
+
+  async openInteractiveBrowser(url = 'https://doramy.club/') {
+    return new Promise((resolve) => {
+      let win = new BrowserWindow({
+        show: true,
+        width: 1024,
+        height: 768,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true
+        }
+      });
+      win.loadURL(url);
+      win.on('closed', () => {
+        resolve(true);
+      });
+    });
+  }
 }
 
 module.exports = DoramyClubProvider;

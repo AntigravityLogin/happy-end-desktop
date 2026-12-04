@@ -191,6 +191,16 @@ function registerIpcHandlers() {
   ipcMain.handle('get-app-version', async () => {
     return { success: true, version: app.getVersion() };
   });
+
+  // Интерактивное решение капчи / проверки DoramyClub
+  ipcMain.handle('doramyclub-solve-captcha', async () => {
+    const provider = providerManager.getProvider('doramyclub');
+    if (provider && typeof provider.openInteractiveBrowser === 'function') {
+      await provider.openInteractiveBrowser();
+      return { success: true };
+    }
+    return { success: false, error: 'Provider not found' };
+  });
 }
 
 module.exports = { registerIpcHandlers };
