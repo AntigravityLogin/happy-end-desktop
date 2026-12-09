@@ -375,8 +375,14 @@ function openActorModal(actor) {
 
   document.getElementById('actor-modal-title').textContent = actor.name;
   document.getElementById('actor-modal-name').textContent = actor.name;
-  document.getElementById('actor-modal-photo').src = window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
-  document.getElementById('actor-modal-photo').alt = actor.name;
+  const modalPhoto = document.getElementById('actor-modal-photo');
+  const modalFallback = getActorFallbackSvg(actor.name);
+  modalPhoto.onerror = () => {
+    modalPhoto.onerror = null;
+    modalPhoto.src = modalFallback;
+  };
+  modalPhoto.src = window.DoramaComponents.resolvePosterUrl(actor.photo) || modalFallback;
+  modalPhoto.alt = actor.name;
 
   // Store actor link and name for fetching details
   modal.dataset.actorLink = actor.link;
@@ -399,6 +405,12 @@ function openActorModal(actor) {
   document.getElementById('actor-modal-dramas-grid').innerHTML = '';
 
   modal.classList.add('open');
+}
+
+function getActorFallbackSvg(name) {
+  const letter = (name || '?').trim().charAt(0).toUpperCase() || '?';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs><rect width="160" height="160" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="64" font-weight="700">${letter}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 async function openDorama(url, autoPlayEpisodeLink = null) {
@@ -471,11 +483,20 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
     res.actors.forEach(actor => {
       const actorDiv = document.createElement('div');
       actorDiv.className = 'actor-item';
+      const actorFallback = getActorFallbackSvg(actor.name);
+      const actorPhotoSrc = window.DoramaComponents.resolvePosterUrl(actor.photo) || actorFallback;
       actorDiv.innerHTML = `
-        <img src="${window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" class="actor-photo" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
+        <img src="${actorPhotoSrc}" alt="${actor.name}" class="actor-photo" loading="lazy">
         <div class="actor-name" title="${actor.name}">${actor.name}</div>
         ${actor.role ? `<div class="actor-role" title="${actor.role}">${actor.role}</div>` : ''}
       `;
+      const imgEl = actorDiv.querySelector('img');
+      if (imgEl) {
+        imgEl.onerror = () => {
+          imgEl.onerror = null;
+          imgEl.src = actorFallback;
+        };
+      }
       actorDiv.onclick = () => openActorModal(actor);
       actorsContainer.appendChild(actorDiv);
     });
@@ -710,8 +731,14 @@ function openActorModal(actor) {
 
   document.getElementById('actor-modal-title').textContent = actor.name;
   document.getElementById('actor-modal-name').textContent = actor.name;
-  document.getElementById('actor-modal-photo').src = window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
-  document.getElementById('actor-modal-photo').alt = actor.name;
+  const modalPhoto = document.getElementById('actor-modal-photo');
+  const modalFallback = getActorFallbackSvg(actor.name);
+  modalPhoto.onerror = () => {
+    modalPhoto.onerror = null;
+    modalPhoto.src = modalFallback;
+  };
+  modalPhoto.src = window.DoramaComponents.resolvePosterUrl(actor.photo) || modalFallback;
+  modalPhoto.alt = actor.name;
 
   // Store actor link and name for fetching details
   modal.dataset.actorLink = actor.link;
@@ -791,6 +818,10 @@ async function openActorDramasFromModal() {
       document.getElementById('actor-modal-dramas').style.display = 'block';
 
       // Update stats with actor info from the response
+      if (res.actorPhoto) {
+        const modalPhotoEl = document.getElementById('actor-modal-photo');
+        if (modalPhotoEl) modalPhotoEl.src = window.DoramaComponents.resolvePosterUrl(res.actorPhoto);
+      }
       if (res.actorName) {
         document.getElementById('actor-modal-name').textContent = res.actorName;
         document.getElementById('actor-modal-title').textContent = res.actorName;

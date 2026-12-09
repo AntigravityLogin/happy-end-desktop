@@ -548,20 +548,25 @@ class DoramyClubProvider {
     const actors = [];
     const seenActors = new Set();
 
-    $('table.table-sin tbody tr.person td span.tdlinks a').each((i, el) => {
+    $('table.table-sin tbody tr.person td span.tdlinks a, table.table-sin tr.person a, .akter-list a').each((i, el) => {
       const $el = $(el);
       const name = $el.text().trim();
       const link = $el.attr('href') || '';
-      const photo = $el.attr('data-img') || '';
-      const role = $el.attr('data-txt') || '';
-
       if (!name || !link || seenActors.has(link)) return;
       seenActors.add(link);
+
+      const rawPhoto = $el.attr('data-img')
+        || $el.attr('data-src')
+        || $el.find('img').attr('data-src')
+        || $el.find('img').attr('src')
+        || '';
+      const cleanPhoto = rawPhoto && !rawPhoto.startsWith('data:') ? rawPhoto.trim() : '';
+      const role = $el.attr('data-txt') || '';
 
       actors.push({
         name,
         link: link.startsWith('http') ? link : this.baseUrl + (link.startsWith('/') ? '' : '/') + link,
-        photo: photo ? (photo.startsWith('http') ? photo : this.baseUrl + (photo.startsWith('/') ? '' : '/') + photo) : '',
+        photo: cleanPhoto ? (cleanPhoto.startsWith('http') ? cleanPhoto : this.baseUrl + (cleanPhoto.startsWith('/') ? '' : '/') + cleanPhoto) : '',
         role
       });
     });

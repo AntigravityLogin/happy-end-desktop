@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.14-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.15-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.15 (09.12.2026 — Персональные SVG-аватары и улучшенный парсинг фото актёров DoramyClub)
+- **Устранение одинаковой картинки у актёров:** В [`src/renderer/js/app.js`](src/renderer/js/app.js) заменена общая внешняя заглушка (`unsplash`) на персональный SVG-аватар с инициалом актёра (`getActorFallbackSvg`), а при открытии фильмографии в модальном окне фото актёра теперь подставляется из `res.actorPhoto` (через `cfimg://`).
+- **Расширенный парсинг и проверка ответа `cfimg://`:** В [`src/providers/doramyclub.js`](src/providers/doramyclub.js) добавлена поддержка альтернативных селекторов/атрибутов (`data-src`, вложенные `<img>`) для фото актёров, а в [`main.js`](main.js) обработчик `cfimg://` отфильтровывает HTML-ответы Cloudflare (`text/html`) и неуспешные HTTP-статусы.
+- **Версионирование:** Версия обновлена до `1.11.15` в [`package.json`](package.json).
 
 ### Версия 1.11.14 (09.12.2026 — Загрузка фотографий актёров DoramyClub через `cfimg://`)
 - **Проксирование фото актёров:** В [`src/renderer/js/app.js`](src/renderer/js/app.js) URL фотографий актёров в блоке «В ролях» (`.actor-item`) и в модальном окне актёра (`openActorModal`) теперь пропускаются через `resolvePosterUrl` (`cfimg://`).

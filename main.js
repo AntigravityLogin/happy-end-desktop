@@ -120,13 +120,21 @@ app.whenReady().then(() => {
       const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
       const ses = session.fromPartition(partition);
 
-      return await ses.fetch(targetUrl, {
+      const res = await ses.fetch(targetUrl, {
         headers: {
           'User-Agent': DEFAULT_CHROME_UA,
           'Referer': `${siteOrigin}/`,
           'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
         }
       });
+      if (!res.ok) {
+        return new Response('', { status: res.status });
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('text/html')) {
+        return new Response('', { status: 403 });
+      }
+      return res;
     } catch (err) {
       return new Response('', { status: 502 });
     }
