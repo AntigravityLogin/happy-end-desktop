@@ -37,7 +37,23 @@ class KinogoProvider {
   }
 
   applyStealth(win) {
+    const ses = win.webContents.session;
+    ses.setUserAgent(USER_AGENT);
     win.webContents.setUserAgent(USER_AGENT);
+
+    if (!ses._stealthHeadersHooked) {
+      ses._stealthHeadersHooked = true;
+      ses.webRequest.onBeforeSendHeaders((details, callback) => {
+        const headers = { ...details.requestHeaders };
+        headers['User-Agent'] = USER_AGENT;
+        if (headers['sec-ch-ua'] !== undefined || headers['Sec-CH-UA'] !== undefined) {
+          delete headers['sec-ch-ua'];
+          headers['Sec-CH-UA'] = '"Chromium";v="158", "Google Chrome";v="158", "Not_A Brand";v="24"';
+        }
+        callback({ requestHeaders: headers });
+      });
+    }
+
     win.webContents.on('dom-ready', () => {
       win.webContents.executeJavaScript(`
         try {

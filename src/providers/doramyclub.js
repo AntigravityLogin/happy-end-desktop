@@ -37,12 +37,46 @@ class DoramyClubProvider {
 
   applyStealthAndSession(win) {
     const ua = this.getActiveUserAgent();
+    const ses = win.webContents.session;
+    ses.setUserAgent(ua);
     win.webContents.setUserAgent(ua);
+
+    if (!ses._stealthHeadersHooked) {
+      ses._stealthHeadersHooked = true;
+      ses.webRequest.onBeforeSendHeaders((details, callback) => {
+        const headers = { ...details.requestHeaders };
+        const activeUa = this.getActiveUserAgent();
+        const chromeMatch = activeUa.match(/Chrome\/(\d+)/);
+        const major = chromeMatch ? chromeMatch[1] : '158';
+        headers['User-Agent'] = activeUa;
+        if (headers['sec-ch-ua'] !== undefined || headers['Sec-CH-UA'] !== undefined) {
+          delete headers['sec-ch-ua'];
+          headers['Sec-CH-UA'] = `"Chromium";v="${major}", "Google Chrome";v="${major}", "Not_A Brand";v="24"`;
+        }
+        callback({ requestHeaders: headers });
+      });
+    }
+
     win.webContents.on('dom-ready', () => {
+      const chromeMatch = ua.match(/Chrome\/(\d+)/);
+      const major = chromeMatch ? chromeMatch[1] : '158';
       win.webContents.executeJavaScript(`
         try {
           Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
           if (!window.chrome) window.chrome = { runtime: {} };
+          if (navigator.userAgentData) {
+            Object.defineProperty(navigator, 'userAgentData', {
+              get: () => ({
+                brands: [
+                  { brand: 'Chromium', version: '${major}' },
+                  { brand: 'Google Chrome', version: '${major}' },
+                  { brand: 'Not_A Brand', version: '24' }
+                ],
+                mobile: false,
+                platform: 'macOS'
+              })
+            });
+          }
         } catch (e) {}
       `).catch(() => {});
     });
@@ -146,7 +180,7 @@ class DoramyClubProvider {
         }
       });
 
-      win.loadURL(url).catch(err => {
+      win.loadURL(url, { userAgent: this.getActiveUserAgent() }).catch(err => {
         if (!finished) {
           finished = true;
           clearTimeout(timeout);
@@ -636,7 +670,7 @@ class DoramyClubProvider {
         } catch (e) {}
       });
 
-      win.loadURL(url);
+      win.loadURL(url, { userAgent: this.getActiveUserAgent() });
       win.on('closed', () => {
         done();
       });

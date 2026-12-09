@@ -5,6 +5,10 @@ const { registerIpcHandlers } = require('./src/main/ipc');
 // Скрываем флаг автоматизации от антибот-систем (Cloudflare Turnstile)
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
+// Глобальный User-Agent по умолчанию для всех окон и подзапросов Electron (включая iframe Cloudflare)
+const DEFAULT_CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+app.userAgentFallback = DEFAULT_CHROME_UA;
+
 // Устанавливаем официальное имя приложения для системы и меню бара ДО готовности app
 app.name = 'HappyEnd';
 if (app.setPath && typeof app.setAsDefaultProtocolClient !== 'undefined') {
