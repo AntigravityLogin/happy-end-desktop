@@ -1,9 +1,11 @@
+const { BrowserWindow } = require('electron');
 const cheerio = require('cheerio');
 const fetch = require('node-fetch');
 
 const BASE_URL = 'https://kinogo.ec';
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const FALLBACK_POSTER = 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+const ELECTRON_PARTITION = 'persist:kinogo';
 
 class KinogoProvider {
   constructor() {
@@ -20,6 +22,122 @@ class KinogoProvider {
     return `${this.baseUrl}${u.startsWith('/') ? '' : '/'}${u}`;
   }
 
+  isChallengeHtml(title, html) {
+    const lowerTitle = (title || '').toLowerCase();
+    const lowerHtml = (html || '').toLowerCase();
+    return (
+      !lowerTitle.trim() ||
+      lowerTitle.includes('just a moment') ||
+      lowerTitle.includes('один момент') ||
+      lowerTitle.includes('attention required') ||
+      lowerHtml.includes('challenges.cloudflare.com') ||
+      lowerHtml.includes('cf-turnstile') ||
+      lowerHtml.includes('__cf_chl_opt')
+    );
+  }
+
+  applyStealth(win) {
+    win.webContents.setUserAgent(USER_AGENT);
+    win.webContents.on('dom-ready', () => {
+      win.webContents.executeJavaScript(`
+        try {
+          Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+          if (!window.chrome) window.chrome = { runtime: {} };
+        } catch (e) {}
+      `).catch(() => {});
+    });
+  }
+
+  fetchViaElectron(url, postBody = null) {
+    return new Promise((resolve, reject) => {
+      let win = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+          partition: ELECTRON_PARTITION
+        }
+      });
+      this.applyStealth(win);
+
+      let finished = false;
+      const cleanup = () => {
+        if (win) {
+          try { win.close(); } catch (e) {}
+          win = null;
+        }
+      };
+
+      const timeout = setTimeout(() => {
+        if (!finished) {
+          finished = true;
+          cleanup();
+          reject(new Error(`Превышено время ожидания загрузки ${url} (Cloudflare)`));
+        }
+      }, 35000);
+
+      win.webContents.on('did-finish-load', async () => {
+        try {
+          const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
+          if (
+            !title ||
+            !title.trim() ||
+            title.toLowerCase().includes('just a moment') ||
+            title.toLowerCase().includes('один момент')
+          ) {
+            return;
+          }
+
+          await new Promise(r => setTimeout(r, 800));
+          const html = await win.webContents.executeJavaScript('document.documentElement.outerHTML');
+          if (this.isChallengeHtml(title, html)) return;
+
+          if (!finished) {
+            finished = true;
+            clearTimeout(timeout);
+            cleanup();
+            resolve(html);
+          }
+        } catch (err) {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timeout);
+            cleanup();
+            reject(err);
+          }
+        }
+      });
+
+      win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame) return;
+        // ERR_ABORTED (-3) часто возникает при редиректе Cloudflare
+        if (errorCode === -3) return;
+        if (!finished) {
+          finished = true;
+          clearTimeout(timeout);
+          cleanup();
+          reject(new Error(`Ошибка загрузки ${url}: ${errorDescription} (${errorCode})`));
+        }
+      });
+
+      const loadOptions = postBody
+        ? {
+            postData: [{ type: 'rawData', bytes: Buffer.from(postBody, 'utf-8') }],
+            extraHeaders: `Content-Type: application/x-www-form-urlencoded\nReferer: ${this.baseUrl}/`
+          }
+        : {};
+
+      win.loadURL(url, loadOptions).catch(err => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(timeout);
+          cleanup();
+          reject(err);
+        }
+      });
+    });
+  }
+
   async fetchHtml(url, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -33,10 +151,27 @@ class KinogoProvider {
           ...(options.headers || {})
         }
       });
+      if (res.status === 403 || res.status === 503) {
+        clearTimeout(timer);
+        return await this.fetchViaElectron(url, options.method === 'POST' ? options.body : null);
+      }
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} при загрузке ${url}`);
       }
-      return await res.text();
+      const text = await res.text();
+      if (this.isChallengeHtml('', text)) {
+        return await this.fetchViaElectron(url, options.method === 'POST' ? options.body : null);
+      }
+      return text;
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw err;
+      }
+      // При сетевой блокировке/ошибке от node-fetch пробуем fallback через Electron для kinogo.ec
+      if (url.includes('kinogo.ec')) {
+        return await this.fetchViaElectron(url, options.method === 'POST' ? options.body : null);
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }

@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.7-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.8-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,10 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.8 (09.12.2026 — Обход Cloudflare HTTP 403 для источника Kinogo)
+- **Fallback через headless Electron в [`src/providers/kinogo.js`](src/providers/kinogo.js):** При получении HTTP `403` / `503`, обнаружении Cloudflare-челленджа (`__cf_chl_opt`, `challenges.cloudflare.com`, `Just a moment...`) или сетевой блокировке при запросе `kinogo.ec` провайдер автоматически переключается на загрузку через скрытый `BrowserWindow` с постоянной сессией `persist:kinogo` и stealth-настройками (`navigator.webdriver = undefined`, `window.chrome`). Поддерживаются как GET-запросы каталога и карточек, так и POST-поиск по DLE.
+- **Версионирование:** Версия обновлена до `1.11.8` в [`package.json`](package.json).
 
 ### Версия 1.11.7 (04.12.2026 — Антидетект для Cloudflare Turnstile и импорт cookie `cf_clearance` из Safari/браузера)
 - **Скрытие автоматизации в Electron:** В [`main.js`](main.js) добавлен флаг `--disable-blink-features=AutomationControlled`, а в [`src/providers/doramyclub.js`](src/providers/doramyclub.js) реализован stealth-инжект (`navigator.webdriver = undefined`, `window.chrome`) и автодетект прохождения проверки Cloudflare с автоматическим закрытием окна.
