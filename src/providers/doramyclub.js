@@ -5,7 +5,7 @@ const fetch = require('node-fetch');
 const DoramaStreamExtractor = require('../../extractor');
 
 const BASE_URL = 'https://doramy.club';
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
 
 class DoramyClubProvider {

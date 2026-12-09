@@ -839,7 +839,7 @@ function renderDoramyCloudflareUI(catalogEl, message) {
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <input type="text" id="doramy-cookie-input" placeholder="Вставьте значение cf_clearance..." style="width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 13px; outline: none;">
           <div style="display: flex; gap: 8px;">
-            <input type="text" id="doramy-ua-input" placeholder="User-Agent браузера (необязательно для Chrome 130)..." style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 12px; outline: none;">
+            <input type="text" id="doramy-ua-input" placeholder="User-Agent браузера (по умолчанию Chrome/158.0.0.0)..." style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 12px; outline: none;">
             <button class="action-btn" style="background: #f59e0b; color: #0f172a; padding: 8px 14px; border-radius: 6px; border: none; cursor: pointer; font-weight: 700; font-size: 13px;" onclick="applyDoramyCookie()">Применить</button>
           </div>
         </div>
