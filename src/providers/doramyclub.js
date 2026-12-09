@@ -356,7 +356,13 @@ class DoramyClubProvider {
       const titleEl = $(el).find('.pe-title').first();
       let text = titleEl.length ? titleEl.text().trim() : $(el).text().trim();
       const imgEl = $(el).find('img').first();
-      const img = imgEl.attr('src') || imgEl.attr('data-src') || '';
+      const rawImgs = [
+        imgEl.attr('data-src'),
+        imgEl.attr('data-lazy-src'),
+        imgEl.attr('data-original'),
+        imgEl.attr('src')
+      ].filter(s => s && !s.trim().startsWith('data:'));
+      const img = rawImgs[0] ? rawImgs[0].trim() : '';
 
       if (href && href.includes('doramy.club/') && href.endsWith('.html') && text.length > 2) {
         if (!seen.has(href)) {

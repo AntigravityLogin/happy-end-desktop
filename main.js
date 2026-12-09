@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, session } = require('electron');
 const path = require('path');
 const { registerIpcHandlers } = require('./src/main/ipc');
 
@@ -45,16 +45,51 @@ function createWindow() {
     }
   }
 
-  // Настройка заголовков для безопасного обхода CORS при запросах к внешним CDN видеопотоков
+  // Настройка заголовков для CDN видеопотоков и проброс cookies из persist-сессий провайдеров (картинки/постеры)
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: ['*://*.interkh.com/*', '*://*.datavex.ws/*', '*://*.showvid.ws/*'] },
+    {
+      urls: [
+        '*://*.interkh.com/*',
+        '*://*.datavex.ws/*',
+        '*://*.showvid.ws/*',
+        '*://*.doramy.club/*',
+        '*://doramy.club/*',
+        '*://*.kinogo.ec/*',
+        '*://kinogo.ec/*'
+      ]
+    },
     (details, callback) => {
       const requestHeaders = { ...details.requestHeaders };
-      // CDN interkh.com отклоняет Electron User-Agent (HTTP 410) — подставляем стандартный Chrome UA и Referer
-      requestHeaders['User-Agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-      requestHeaders['Referer'] = 'https://api.datavex.ws/';
-      requestHeaders['Origin'] = 'https://api.datavex.ws';
-      callback({ requestHeaders });
+      const url = details.url || '';
+
+      if (url.includes('interkh.com') || url.includes('datavex.ws') || url.includes('showvid.ws')) {
+        // CDN interkh.com отклоняет Electron User-Agent (HTTP 410) — подставляем стандартный Chrome UA и Referer
+        requestHeaders['User-Agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+        requestHeaders['Referer'] = 'https://api.datavex.ws/';
+        requestHeaders['Origin'] = 'https://api.datavex.ws';
+        callback({ requestHeaders });
+        return;
+      }
+
+      const isDoramy = url.includes('doramy.club');
+      const partition = isDoramy ? 'persist:doramyclub' : 'persist:kinogo';
+      const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
+
+      requestHeaders['User-Agent'] = DEFAULT_CHROME_UA;
+      requestHeaders['Referer'] = `${siteOrigin}/`;
+      delete requestHeaders['sec-ch-ua'];
+      requestHeaders['Sec-CH-UA'] = '"Chromium";v="158", "Google Chrome";v="158", "Not_A Brand";v="24"';
+
+      session.fromPartition(partition).cookies.get({ url })
+        .then((cookies) => {
+          if (cookies && cookies.length > 0) {
+            requestHeaders['Cookie'] = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+          }
+          callback({ requestHeaders });
+        })
+        .catch(() => {
+          callback({ requestHeaders });
+        });
     }
   );
 

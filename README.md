@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.11-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.12-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.12 (09.12.2026 — Отображение постеров DoramyClub и Kinogo через проброс cookies в основное окно)
+- **Проброс `cf_clearance` и `User-Agent` для изображений:** В [`main.js`](main.js) расширен перехватчик `onBeforeSendHeaders` главного окна — теперь при загрузке постеров с `doramy.club` и `kinogo.ec` автоматически подставляются cookies из изолированных сессий (`persist:doramyclub` / `persist:kinogo`), согласованный `User-Agent`, `Sec-CH-UA` и `Referer`. Это устраняет блокировку картинок со стороны Cloudflare в основном интерфейсе.
+- **Поддержка lazy-load постеров:** В [`src/providers/doramyclub.js`](src/providers/doramyclub.js) парсер каталога сначала проверяет `data-src`, `data-lazy-src` и `data-original`, отфильтровывая `data:image/...` заглушки.
+- **Версионирование:** Версия обновлена до `1.11.12` в [`package.json`](package.json).
 
 ### Версия 1.11.11 (09.12.2026 — Глобальный User-Agent и согласованные Sec-CH-UA во встроенных окнах Electron)
 - **Глобальный `app.userAgentFallback`:** В [`main.js`](main.js) установлен глобальный `User-Agent` `Chrome/158.0.0.0`, чтобы все подзапросы и iframe внутри встроенных окон (включая `challenges.cloudflare.com`) использовали единый браузерный отпечаток.
