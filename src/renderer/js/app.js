@@ -204,7 +204,7 @@ function createCard(item, progress = null) {
 
   card.innerHTML = `
     <div class="card-thumb">
-      <img src="${item.poster || ''}" alt="${item.title}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
+      <img src="${window.DoramaComponents.resolvePosterUrl(item.poster)}" alt="${item.title}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
       <div class="card-play-overlay">
         <div class="card-play-btn">
           <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -423,9 +423,10 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
   
   const posterImg = document.getElementById('detail-poster');
   if (res.poster) {
-    posterImg.src = res.poster;
+    const resolvedPoster = window.DoramaComponents.resolvePosterUrl(res.poster);
+    posterImg.src = resolvedPoster;
     posterImg.style.cursor = 'zoom-in';
-    posterImg.onclick = () => openLightbox(res.poster);
+    posterImg.onclick = () => openLightbox(resolvedPoster);
     document.getElementById('hero-poster-container').style.display = 'block';
   } else {
     document.getElementById('hero-poster-container').style.display = 'none';
@@ -769,7 +770,7 @@ async function openActorDramasFromModal() {
         const card = document.createElement('div');
         card.className = 'actor-modal-drama-card';
         card.innerHTML = `
-          <img src="${item.poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'}" alt="${item.title}" class="actor-modal-drama-poster" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
+          <img src="${window.DoramaComponents.resolvePosterUrl(item.poster) || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'}" alt="${item.title}" class="actor-modal-drama-poster" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
           <div class="actor-modal-drama-info">
             <div class="actor-modal-drama-title">${item.title}</div>
             <div class="actor-modal-drama-meta">

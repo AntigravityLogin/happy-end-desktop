@@ -1,6 +1,11 @@
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, session, protocol } = require('electron');
 const path = require('path');
 const { registerIpcHandlers } = require('./src/main/ipc');
+
+// Регистрируем кастомный протокол для проксирования изображений через persist-сессии Cloudflare
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cfimg', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+]);
 
 // Скрываем флаг автоматизации от антибот-систем (Cloudflare Turnstile)
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
@@ -104,6 +109,29 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  protocol.handle('cfimg', async (request) => {
+    try {
+      const parsed = new URL(request.url);
+      const targetUrl = parsed.searchParams.get('url');
+      if (!targetUrl) return new Response('', { status: 400 });
+
+      const isDoramy = targetUrl.includes('doramy.club');
+      const partition = isDoramy ? 'persist:doramyclub' : 'persist:kinogo';
+      const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
+      const ses = session.fromPartition(partition);
+
+      return await ses.fetch(targetUrl, {
+        headers: {
+          'User-Agent': DEFAULT_CHROME_UA,
+          'Referer': `${siteOrigin}/`,
+          'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+        }
+      });
+    } catch (err) {
+      return new Response('', { status: 502 });
+    }
+  });
+
   registerIpcHandlers();
   createWindow();
 });
