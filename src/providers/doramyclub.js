@@ -435,8 +435,12 @@ class DoramyClubProvider {
 
       // Actor info
       const actorName = $('section.akter-st h1').first().text().trim();
-      const actorPhoto = $('section.akter-st .akter-poster img').first().attr('src') || '';
-      const actorPhotoAlt = $('section.akter-st .akter-poster img').first().attr('alt') || '';
+      const actorImgEl = $('section.akter-st .akter-poster img').first();
+      const rawActorPhoto = actorImgEl.attr('data-src') || actorImgEl.attr('data-lazy-src') || actorImgEl.attr('src') || '';
+      const actorPhoto = rawActorPhoto && !rawActorPhoto.startsWith('data:')
+        ? (rawActorPhoto.startsWith('http') ? rawActorPhoto : this.baseUrl + (rawActorPhoto.startsWith('/') ? '' : '/') + rawActorPhoto)
+        : '';
+      const actorPhotoAlt = actorImgEl.attr('alt') || '';
 
       // Actor stats from table
       const stats = {};
@@ -459,7 +463,9 @@ class DoramyClubProvider {
         const linkEl = $section.find('.img-link a').first();
         const title = $section.find('.img-link span').first().text().trim();
         const href = linkEl.attr('href') || '';
-        const poster = $section.find('.img-link img').first().attr('src') || '';
+        const postImgEl = $section.find('.img-link img').first();
+        const rawPoster = postImgEl.attr('data-src') || postImgEl.attr('data-lazy-src') || postImgEl.attr('src') || '';
+        const poster = rawPoster && !rawPoster.startsWith('data:') ? rawPoster : '';
 
         if (!href || !title || seen.has(href)) return;
         seen.add(href);

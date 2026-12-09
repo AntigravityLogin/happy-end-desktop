@@ -375,7 +375,7 @@ function openActorModal(actor) {
 
   document.getElementById('actor-modal-title').textContent = actor.name;
   document.getElementById('actor-modal-name').textContent = actor.name;
-  document.getElementById('actor-modal-photo').src = actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+  document.getElementById('actor-modal-photo').src = window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
   document.getElementById('actor-modal-photo').alt = actor.name;
 
   // Store actor link and name for fetching details
@@ -472,7 +472,7 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
       const actorDiv = document.createElement('div');
       actorDiv.className = 'actor-item';
       actorDiv.innerHTML = `
-        <img src="${actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" class="actor-photo" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
+        <img src="${window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${actor.name}" class="actor-photo" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'">
         <div class="actor-name" title="${actor.name}">${actor.name}</div>
         ${actor.role ? `<div class="actor-role" title="${actor.role}">${actor.role}</div>` : ''}
       `;
@@ -710,7 +710,7 @@ function openActorModal(actor) {
 
   document.getElementById('actor-modal-title').textContent = actor.name;
   document.getElementById('actor-modal-name').textContent = actor.name;
-  document.getElementById('actor-modal-photo').src = actor.photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+  document.getElementById('actor-modal-photo').src = window.DoramaComponents.resolvePosterUrl(actor.photo) || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
   document.getElementById('actor-modal-photo').alt = actor.name;
 
   // Store actor link and name for fetching details

@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.13-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.14-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -211,6 +211,11 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.14 (09.12.2026 — Загрузка фотографий актёров DoramyClub через `cfimg://`)
+- **Проксирование фото актёров:** В [`src/renderer/js/app.js`](src/renderer/js/app.js) URL фотографий актёров в блоке «В ролях» (`.actor-item`) и в модальном окне актёра (`openActorModal`) теперь пропускаются через `resolvePosterUrl` (`cfimg://`).
+- **Lazy-load на странице актёра:** В [`src/providers/doramyclub.js`](src/providers/doramyclub.js) в методе `getActorDramas` добавлена поддержка `data-src` / `data-lazy-src` и нормализация относительных URL для фото актёра и постеров его дорам.
+- **Версионирование:** Версия обновлена до `1.11.14` в [`package.json`](package.json).
 
 ### Версия 1.11.13 (09.12.2026 — Кастомный протокол `cfimg://` для гарантированной загрузки постеров DoramyClub и Kinogo)
 - **Прокси-протокол `cfimg://` в [`main.js`](main.js):** Зарегистрирован кастомный протокол `cfimg://`, который выполняет `session.fromPartition(...).fetch(...)` напрямую через TLS/HTTP2 стек и cookie-хранилище изолированных сессий `persist:doramyclub` и `persist:kinogo`. Это решает проблему, когда `onBeforeSendHeaders` в основном окне не позволял пройти Cloudflare TLS-проверку при загрузке постеров.
