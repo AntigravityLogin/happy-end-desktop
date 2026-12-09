@@ -111,6 +111,10 @@ async function loadCatalog(category = 'new') {
 
   if (!res.success) {
     statusEl.innerText = 'Ошибка загрузки';
+    if (currentProvider === 'doramyclub' && (res.error || '').toLowerCase().includes('cloudflare')) {
+      renderDoramyCloudflareUI(catalogEl, res.error);
+      return;
+    }
     catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${res.error}</p></div>`;
     return;
   }
@@ -120,23 +124,11 @@ async function loadCatalog(category = 'new') {
   catalogEl.innerHTML = '';
 
   if (allItems.length === 0) {
-    let extraBtn = '';
     if (currentProvider === 'doramyclub') {
-      extraBtn = `
-        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px; flex-wrap: wrap;">
-          <button class="action-btn" style="background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Пройти проверку в окне</button>
-          <button class="action-btn" style="background: #10b981; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="openDoramyExternal()">🌐 Открыть в Safari / Chrome</button>
-        </div>
-        <div style="margin-top: 18px; max-width: 480px; margin-left: auto; margin-right: auto; background: rgba(255,255,255,0.04); padding: 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: left;">
-          <div style="font-size: 13px; color: #cbd5e1; margin-bottom: 8px;">Если проверка в окне не проходит, вставьте cookie <code>cf_clearance</code> из вашего браузера:</div>
-          <div style="display: flex; gap: 8px;">
-            <input type="text" id="doramy-cookie-input" placeholder="Вставьте значение cf_clearance..." style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 13px; outline: none;">
-            <button class="action-btn" style="background: #f59e0b; color: #0f172a; padding: 8px 14px; border-radius: 6px; border: none; cursor: pointer; font-weight: 700; font-size: 13px;" onclick="applyDoramyCookie()">Применить</button>
-          </div>
-        </div>
-      `;
+      renderDoramyCloudflareUI(catalogEl, 'Cloudflare защищает сайт doramy.club. Пройдите проверку или вставьте cookie из браузера');
+      return;
     }
-    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>Cloudflare защищает сайт doramy.club. Пройдите проверку или вставьте cookie из браузера</p>${extraBtn}</div>`;
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>По вашему запросу ничего не найдено</p></div>`;
     return;
   }
 
@@ -833,16 +825,41 @@ async function openDoramyExternal() {
   }
 }
 
+function renderDoramyCloudflareUI(catalogEl, message) {
+  catalogEl.innerHTML = `
+    <div class="empty-state">
+      <h3>Требуется проверка Cloudflare</h3>
+      <p>${message}</p>
+      <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px; flex-wrap: wrap;">
+        <button class="action-btn" style="background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Пройти проверку в окне</button>
+        <button class="action-btn" style="background: #10b981; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="openDoramyExternal()">🌐 Открыть в Safari / Chrome</button>
+      </div>
+      <div style="margin-top: 18px; max-width: 520px; margin-left: auto; margin-right: auto; background: rgba(255,255,255,0.04); padding: 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: left;">
+        <div style="font-size: 13px; color: #cbd5e1; margin-bottom: 8px;">Если проверка в окне не проходит, вставьте cookie <code>cf_clearance</code> и <code>User-Agent</code> из вашего браузера (если используете Safari/другой браузер):</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <input type="text" id="doramy-cookie-input" placeholder="Вставьте значение cf_clearance..." style="width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 13px; outline: none;">
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="doramy-ua-input" placeholder="User-Agent браузера (необязательно для Chrome 130)..." style="flex: 1; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: white; padding: 8px 12px; border-radius: 6px; font-size: 12px; outline: none;">
+            <button class="action-btn" style="background: #f59e0b; color: #0f172a; padding: 8px 14px; border-radius: 6px; border: none; cursor: pointer; font-weight: 700; font-size: 13px;" onclick="applyDoramyCookie()">Применить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 async function applyDoramyCookie() {
   const input = document.getElementById('doramy-cookie-input');
+  const uaInput = document.getElementById('doramy-ua-input');
   if (!input) return;
   const val = input.value.trim();
+  const uaVal = uaInput ? uaInput.value.trim() : '';
   if (!val) {
     alert('Пожалуйста, вставьте значение cookie cf_clearance');
     return;
   }
   try {
-    const res = await window.api.importDoramyCookie(val);
+    const res = await window.api.importDoramyCookie({ cookie: val, userAgent: uaVal });
     if (res && res.success) {
       goHome();
     } else {
