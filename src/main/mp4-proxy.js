@@ -3,7 +3,8 @@
 
 const http = require('http');
 const crypto = require('crypto');
-const fetch = require('node-fetch');
+const { USER_AGENT } = require('../shared/constants');
+// fetch — глобальный (Node 22+ / Electron), без node-fetch
 
 const CHUNK_SIZE = 512 * 1024; // 512 КБ на чанк для оптимального баланса параллелизма и оверхеда
 const REQUEST_TIMEOUT_MS = 15000;
@@ -64,7 +65,9 @@ class Mp4ProxyServer {
   destroySessionState(session) {
     session.aborted = true;
     for (const ctrl of session.controllers) {
-      try { ctrl.abort(); } catch (e) {}
+      try {
+        ctrl.abort();
+      } catch (e) {}
     }
     session.controllers.clear();
     session.chunks.clear();
@@ -74,7 +77,7 @@ class Mp4ProxyServer {
 
   async probeUrl(url) {
     const headers = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      'User-Agent': USER_AGENT,
     };
 
     try {
@@ -99,7 +102,7 @@ class Mp4ProxyServer {
       const res = await fetch(url, {
         method: 'GET',
         headers: { ...headers, Range: 'bytes=0-1' },
-        signal: ctrl.signal
+        signal: ctrl.signal,
       });
       clearTimeout(timer);
 
@@ -108,7 +111,10 @@ class Mp4ProxyServer {
         const match = contentRange.match(/\/(\d+)$/);
         const contentLength = match ? parseInt(match[1], 10) : 0;
         const contentType = res.headers.get('content-type') || 'video/mp4';
-        try { res.body.destroy(); } catch (e) {}
+        // Глобальный fetch: body — web ReadableStream без .destroy(), отменяем чтение через cancel()
+        try {
+          res.body?.cancel()?.catch(() => {});
+        } catch (e) {}
         if (contentLength > 0) {
           return { contentLength, contentType, supportsRange: true };
         }
@@ -142,14 +148,14 @@ class Mp4ProxyServer {
       maxConcurrency,
       fullSeriesMode: Boolean(fullSeriesMode),
       maxCacheChunks,
-      chunks: new Map(),      // chunkIndex -> Buffer
-      inFlight: new Map(),    // chunkIndex -> Promise<Buffer>
-      retries: new Map(),     // chunkIndex -> number
+      chunks: new Map(), // chunkIndex -> Buffer
+      inFlight: new Map(), // chunkIndex -> Promise<Buffer>
+      retries: new Map(), // chunkIndex -> number
       controllers: new Set(),
       queue: [],
       activeCount: 0,
       completedChunks: 0,
-      aborted: false
+      aborted: false,
     };
 
     this.sessions.set(sessionId, session);
@@ -174,7 +180,7 @@ class Mp4ProxyServer {
       sessionId,
       proxyUrl: `http://127.0.0.1:${this.port}/stream/${sessionId}`,
       contentLength: meta.contentLength,
-      totalChunks
+      totalChunks,
     };
   }
 
@@ -184,7 +190,7 @@ class Mp4ProxyServer {
     return {
       completed: session.completedChunks,
       total: session.totalChunks,
-      aborted: session.aborted
+      aborted: session.aborted,
     };
   }
 
@@ -265,10 +271,10 @@ class Mp4ProxyServer {
 
       const promise = fetch(session.url, {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Range': `bytes=${start}-${end}`
+          'User-Agent': USER_AGENT,
+          Range: `bytes=${start}-${end}`,
         },
-        signal: ctrl.signal
+        signal: ctrl.signal,
       })
         .then(async (res) => {
           if (!res.ok && res.status !== 206) {
@@ -356,7 +362,7 @@ class Mp4ProxyServer {
       'Accept-Ranges': 'bytes',
       'Content-Length': length,
       'Cache-Control': 'no-store',
-      'Access-Control-Allow-Origin': '*'
+      'Access-Control-Allow-Origin': '*',
     };
     if (statusCode === 206) {
       headers['Content-Range'] = `bytes ${start}-${end}/${total}`;

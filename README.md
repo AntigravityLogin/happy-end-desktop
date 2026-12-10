@@ -6,10 +6,10 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.15-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.11.16-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
-[![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
-[![HLS.js](https://img.shields.io/badge/HLS.js-1.5.17-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
+[![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
 [![License](https://img.shields.io/badge/License-MIT-ec4899?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-1e293b?style=for-the-badge&logo=apple&logoColor=white)](#-сборка-дистрибутива)
 [![GitHub Repo](https://img.shields.io/badge/GitHub-happy--end--desktop-24292e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop)
@@ -133,7 +133,7 @@
 ### 💻 Запуск из исходников (для разработчиков)
 
 #### Требования
-- **Node.js** `v18+` и **npm**
+- **Node.js** `>=22.12.0` (см. `engines` в `package.json` и `.nvmrc`; Electron 45 требует Node >=22.12.0) и **npm**
 - **macOS**, **Windows** или **Linux**
 
 #### Установка и запуск
@@ -161,9 +161,25 @@ npm run build
 ```
 
 Готовые сборки сохраняются в папку `dist/`:
-- **macOS:** `.dmg` и распакованная директория (`HappyEnd.app`)
+- **macOS:** `.dmg`, `.zip` (нужен для автообновления через electron-updater) и распакованная директория (`HappyEnd.app`)
 - **Windows:** установщик `nsis` (`.exe`)
 - **Linux:** стандартные пакеты `electron-builder`
+
+Перед сборкой `hls.min.js` автоматически копируется из `node_modules/hls.js/dist/` в `src/renderer/vendor/` (`scripts/copy-hls.js`, хуки `postinstall`/`prestart`/`prebuild`) — ручная копия в репозитории больше не хранится и не может отстать от установленной версии `hls.js`.
+
+### 🔄 Автообновление
+
+Установленное приложение (`electron-updater`, провайдер GitHub Releases) само проверяет обновления через несколько секунд после запуска, скачивает их в фоне и показывает баннер «Перезапустить и установить» (также доступно в **Настройки → Обновления приложения → Проверить**). В режиме разработчика (`npm start`) и на Linux автообновление отключено. Ручная загрузка `.dmg`/`.exe` со страницы [Releases](https://github.com/AntigravityLogin/happy-end-desktop/releases) остаётся запасным вариантом.
+
+> ⚠️ На macOS полноценная установка обновлений работает только для подписанной сборки (требование Squirrel.Mac). Пока сборка unsigned, на macOS обновление может скачаться, но не установиться — используйте ручную загрузку с Releases (см. «Подпись и нотаризация» ниже). На Windows автообновление NSIS работает и без подписи.
+
+### ✍️ Подпись и нотаризация (опционально)
+
+Без платных сертификатов сборки остаются unsigned: на macOS нужен `xattr -cr` (см. выше), на Windows — пропуск SmartScreen. Конвейер готов к включению подписи «как только появятся секреты» — сборка не ломается, если их нет:
+
+1. Задайте в GitHub Actions secrets: `MAC_CSC_LINK` + `MAC_CSC_KEY_PASSWORD` (Developer ID Application `.p12`, base64/URL), `APPLE_ID` + `APPLE_PASSWORD` (app-specific password) + `APPLE_TEAM_ID`, `WIN_CSC_LINK` + `WIN_CSC_KEY_PASSWORD` (Authenticode `.pfx`) — см. `env` в [.github/workflows/release.yml](.github/workflows/release.yml).
+2. Нотаризация выполняется хуком [`scripts/notarize.js`](scripts/notarize.js) (`afterSign` в `package.json`): без `APPLE_*` он пропускается, с ними — нотаризует `.app` через `@electron/notarize`. Для нотаризации включите `hardenedRuntime: true` и entitlements в секции `mac`.
+3. После первого подписанного релиза пользователи перестанут видеть Gatekeeper/SmartScreen-предупреждения, а автообновление на macOS заработает полностью.
 
 ---
 
@@ -192,7 +208,7 @@ happy-end-desktop/
 │       ├── js/player.js        # DoramaPlayer, ParallelHlsFragmentLoader, хоткеи, качество
 │       ├── js/components.js    # Переиспользуемые UI-компоненты карточек
 │       ├── js/storage.js       # Клиентское состояние с синхронизацией в файл через IPC
-│       └── vendor/hls.min.js   # Локальная сборка Hls.js
+│       └── vendor/hls.min.js   # Генерируется из node_modules/hls.js при npm install / build (scripts/copy-hls.js), в git не хранится
 ├── assets/                     # Иконки приложения (SVG/PNG, включая 1024x1024 для App Store)
 ├── scripts/                    # Вспомогательные скрипты генерации иконок
 ├── CONTRIBUTING.md             # Руководство по участию в разработке
@@ -211,6 +227,14 @@ happy-end-desktop/
 ---
 
 ## 📜 История изменений (Changelog)
+
+### Версия 1.11.16 (10.12.2026 — Обновление зависимостей P0: Electron 45, electron-builder 26, отказ от node-fetch, автообновление)
+- **Обновления мажорных версий:** Electron `33.4.11 → 45.7.0`, electron-builder `25.1.8 → 26.18.0`, cheerio `1.0 → 1.2.0`, hls.js зафиксирован на `1.7.5` (раньше `package.json` обещал `^1.5.17`, а локально стоял `1.7.3`). `npm outdated` чист, прод-аудит (`npm audit --omit=dev`) — 0 уязвимостей: транзитивная цепочка cheerio закрыта обновлением undici до `7.30.5` и `overrides` для `css-what` `^8.1.0` (фикс DoS-уязвимостей GHSA-4x64-245j-54h4 / GHSA-2xp8-p559-r942 / GHSA-9j36-46c5-8qff; парсеры провайдеров проверены на реальной странице и фикстурах). Оставшиеся предупреждения аудита — только dev-цепочка electron-builder (не попадает в приложение).
+- **Удалён `node-fetch@2` (EOL):** все провайдеры, `extractor.js` и MP4-прокси переведены на глобальный `fetch` (Node 22+/Electron). Учтено отличие API: `res.body.destroy()` заменён на `body.cancel()`, коды сетевых ошибок теперь также читаются из `error.cause.code`.
+- **hls.js без ручной копии:** [`src/renderer/vendor/hls.min.js`](src/renderer/vendor/hls.min.js) удалён из git (и добавлен в `.gitignore`); [`scripts/copy-hls.js`](scripts/copy-hls.js) копирует сборку из `node_modules/hls.js/dist/` при `postinstall`, `prestart` и `prebuild`.
+- **engines и Node:** в `package.json` добавлен `engines.node >=22.12.0` (требование Electron 45), добавлен `.nvmrc` (22), README приведён к тому же требованию (было «Node 18+» при CI на Node 22).
+- **Автообновление:** добавлен `electron-updater` — [`src/main/updater.js`](src/main/updater.js) проверяет GitHub Releases после запуска упакованной сборки (macOS/Windows), скачивает обновление в фоне; ручная проверка и установка — в настройках, готовая версия показывается баннером. В `build.publish` задан провайдер GitHub, чтобы `electron-builder` генерировал `app-update.yml`.
+- **Подпись/нотаризация (opt-in):** добавлен `afterSign`-хук [`scripts/notarize.js`](scripts/notarize.js) на `@electron/notarize` и проброс секретов подписи в [release.yml](.github/workflows/release.yml). Без секретов сборка остаётся unsigned и не падает (как раньше нужен `xattr -cr` на macOS); с секретами `MAC_CSC_*`/`APPLE_*`/`WIN_CSC_*` — подпись и нотаризация включаются без правок кода.
 
 ### Версия 1.11.15 (09.12.2026 — Персональные SVG-аватары и улучшенный парсинг фото актёров DoramyClub)
 - **Устранение одинаковой картинки у актёров:** В [`src/renderer/js/app.js`](src/renderer/js/app.js) заменена общая внешняя заглушка (`unsplash`) на персональный SVG-аватар с инициалом актёра (`getActorFallbackSvg`), а при открытии фильмографии в модальном окне фото актёра теперь подставляется из `res.actorPhoto` (через `cfimg://`).

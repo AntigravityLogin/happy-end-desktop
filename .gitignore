@@ -2,6 +2,8 @@
 # Зависимости и менеджеры пакетов
 # ==============================================================================
 node_modules/
+# hls.min.js генерируется из node_modules/hls.js скриптом scripts/copy-hls.js (postinstall/prestart/prebuild)
+src/renderer/vendor/hls.min.js
 .npm/
 .yarn/
 .pnpm-store/
@@ -120,8 +122,7 @@ src/providers/scratch_*.js
 scratch_*
 *.scratch.*
 sample_*.html
-typescript
-test_*.js
+# Тесты лежат в test/ и должны попадать в Git (раньше test_*.js исключал единственный тест)
 engine.js
 scripts/copy-logo.js
 assets/Gemini_Generated_Image_*

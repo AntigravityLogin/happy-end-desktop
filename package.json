@@ -1,6 +1,6 @@
 {
   "name": "happy-end-desktop",
-  "version": "1.11.15",
+  "version": "1.11.16",
   "description": "All your favorite series and movies in one place without ads and subscriptions",
   "main": "main.js",
   "author": "HappyEnd Contributors",
@@ -15,24 +15,45 @@
     "video-player",
     "happyend"
   ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
+    "postinstall": "node scripts/copy-hls.js",
+    "prestart": "node scripts/copy-hls.js",
     "start": "electron .",
-    "build": "electron-builder"
+    "prebuild": "node scripts/copy-hls.js",
+    "build": "electron-builder",
+    "test": "node --test test/*.test.js",
+    "lint": "eslint main.js preload.js extractor.js eslint.config.js src/main src/providers src/shared src/renderer/js test --ignore-pattern 'src/providers/scratch_*.js' --ignore-pattern 'test/fixtures/**'",
+    "format": "prettier --write main.js preload.js extractor.js eslint.config.js \"src/**/*.js\" \"test/**/*.js\"",
+    "format:check": "prettier --check main.js preload.js extractor.js eslint.config.js \"src/**/*.js\" \"test/**/*.js\""
   },
   "dependencies": {
-    "cheerio": "^1.0.0",
-    "hls.js": "^1.5.17",
-    "node-fetch": "^2.7.0"
+    "cheerio": "^1.2.0",
+    "electron-updater": "^6.8.11",
+    "hls.js": "^1.7.5"
   },
   "devDependencies": {
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "@electron/notarize": "^3.1.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
   },
   "build": {
     "appId": "com.happyend.desktop",
     "productName": "HappyEnd",
     "executableName": "HappyEnd",
     "icon": "assets/icon.png",
+    "afterSign": "scripts/notarize.js",
+    "publish": {
+      "provider": "github",
+      "owner": "AntigravityLogin",
+      "repo": "happy-end-desktop",
+      "releaseType": "release"
+    },
     "directories": {
       "output": "dist"
     },
@@ -41,6 +62,7 @@
       "category": "public.app-category.entertainment",
       "target": [
         "dmg",
+        "zip",
         "dir"
       ],
       "extendInfo": {
@@ -58,5 +80,8 @@
     "linux": {
       "icon": "assets/icon.png"
     }
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }

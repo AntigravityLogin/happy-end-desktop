@@ -37,3 +37,16 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           release: true
           max_attempts: 3
+        env:
+          # Подпись и нотаризация — только если секреты действительно заданы в репозитории.
+          # Пустые строки electron-builder воспринимает как «не заданы», и сборка остаётся unsigned (как раньше).
+          # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 или URL сертификата Developer ID Application (.p12),
+          #        APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID — для нотаризации (scripts/notarize.js).
+          # Windows: WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD — сертификат Authenticode (.pfx).
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}

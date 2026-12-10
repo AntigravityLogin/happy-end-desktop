@@ -4,7 +4,7 @@ const Storage = {
   data: {
     favorites: [],
     history: [],
-    playbackPositions: {}
+    playbackPositions: {},
   },
   isInitialized: false,
 
@@ -16,7 +16,7 @@ const Storage = {
         this.data = {
           favorites: res.data.favorites || [],
           history: res.data.history || [],
-          playbackPositions: res.data.playbackPositions || {}
+          playbackPositions: res.data.playbackPositions || {},
         };
         // Если файл пуст, но в localStorage есть данные — мигрируем их
         if (this.data.favorites.length === 0 && this.data.history.length === 0) {
@@ -30,6 +30,11 @@ const Storage = {
       this.migrateFromLocalStorage();
     }
     this.isInitialized = true;
+    // Не теряем отложенную запись при сворачивании/закрытии окна
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.flushPersist();
+    });
+    window.addEventListener('pagehide', () => this.flushPersist());
   },
 
   migrateFromLocalStorage() {
@@ -41,7 +46,7 @@ const Storage = {
       this.data = {
         favorites: favs,
         history: history,
-        playbackPositions: positions
+        playbackPositions: positions,
       };
       this.persist();
     } catch (err) {
@@ -49,9 +54,22 @@ const Storage = {
     }
   },
 
+  _persistTimer: null,
+
   persist() {
-    // Асинхронное сохранение в файл на диске через IPC
-    window.api.saveUserData(this.data).catch(err => {
+    // Дебаунс: savePlaybackTime зовёт persist каждые 3 секунды во время просмотра —
+    // не отправляем IPC на каждый тик, а сливаем серию вызовов в одну запись.
+    // В main-процессе свой дебаунс + атомарная запись (user-storage.js).
+    if (this._persistTimer) clearTimeout(this._persistTimer);
+    this._persistTimer = setTimeout(() => this.flushPersist(), 500);
+  },
+
+  flushPersist() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    window.api.saveUserData(this.data).catch((err) => {
       console.error('Ошибка сохранения данных на диск:', err);
     });
   },
@@ -62,12 +80,12 @@ const Storage = {
   },
 
   isFavorite(doramaUrl) {
-    return this.getFavorites().some(item => item.link === doramaUrl);
+    return this.getFavorites().some((item) => item.link === doramaUrl);
   },
 
   toggleFavorite(dorama) {
     let list = this.getFavorites();
-    const index = list.findIndex(i => i.link === dorama.link);
+    const index = list.findIndex((i) => i.link === dorama.link);
     if (index > -1) {
       list.splice(index, 1);
     } else {
@@ -75,7 +93,8 @@ const Storage = {
         link: dorama.link,
         title: dorama.title,
         poster: dorama.poster,
-        addedAt: Date.now()
+        providerId: dorama.providerId || null,
+        addedAt: Date.now(),
       });
     }
     this.data.favorites = list;
@@ -95,10 +114,10 @@ const Storage = {
 
   saveHistory(record) {
     let history = this.getHistory();
-    history = history.filter(h => h.doramaUrl !== record.doramaUrl);
+    history = history.filter((h) => h.doramaUrl !== record.doramaUrl);
     history.unshift({
       ...record,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
     });
     if (history.length > 50) history = history.slice(0, 50);
     this.data.history = history;
@@ -113,7 +132,7 @@ const Storage = {
   removeFromHistory(doramaUrl) {
     try {
       let history = this.getHistory();
-      history = history.filter(h => h.doramaUrl !== doramaUrl);
+      history = history.filter((h) => h.doramaUrl !== doramaUrl);
       this.data.history = history;
       this.persist();
     } catch (e) {
@@ -130,7 +149,7 @@ const Storage = {
       this.data.playbackPositions[episodeLink] = {
         currentTime: Math.floor(currentTime),
         duration: Math.floor(duration),
-        savedAt: Date.now()
+        savedAt: Date.now(),
       };
       this.persist();
     } catch (e) {
@@ -145,7 +164,7 @@ const Storage = {
     } catch {
       return null;
     }
-  }
+  },
 };
 
 window.Storage = Storage;

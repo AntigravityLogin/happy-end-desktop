@@ -16,22 +16,22 @@ class ParallelHlsFragmentLoader {
   static getCache(hlsInstance) {
     if (!hlsInstance._parallelFragCache) {
       hlsInstance._parallelFragCache = {
-        cache: new Map(),       // url -> { data: ArrayBuffer, stats }
-        inFlight: new Map(),    // url -> Promise<{ data: ArrayBuffer, stats }>
+        cache: new Map(), // url -> { data: ArrayBuffer, stats }
+        inFlight: new Map(), // url -> Promise<{ data: ArrayBuffer, stats }>
         controllers: new Set(), // активные AbortController для отмены при сбросе
-        retries: new Map(),     // url -> количество повторных попыток при сбое
-        delivered: new Set(),   // URL, уже отданные в Hls.js
-        queue: [],              // очередь URL на предзагрузку
+        retries: new Map(), // url -> количество повторных попыток при сбое
+        delivered: new Set(), // URL, уже отданные в Hls.js
+        queue: [], // очередь URL на предзагрузку
         activeCount: 0,
-        maxConcurrency: 6,      // количество потоков (6 в обычном режиме, 20 в режиме полной предзагрузки)
-        maxCacheEntries: 20,    // максимум сегментов в памяти (в режиме 20 потоков увеличивается до всей серии)
-        fullSeriesMode: false,  // режим скачивания всей серии в фоне (до 100%, даже на паузе)
+        maxConcurrency: 6, // количество потоков (6 в обычном режиме, 20 в режиме полной предзагрузки)
+        maxCacheEntries: 20, // максимум сегментов в памяти (в режиме 20 потоков увеличивается до всей серии)
+        fullSeriesMode: false, // режим скачивания всей серии в фоне (до 100%, даже на паузе)
         playlistInitialized: false,
         totalSegments: 0,
         completedSegments: 0,
         onProgress: null,
-        playlistUrls: [],       // упорядоченный список URL сегментов текущего плейлиста
-        aborted: false
+        playlistUrls: [], // упорядоченный список URL сегментов текущего плейлиста
+        aborted: false,
       };
     }
     return hlsInstance._parallelFragCache;
@@ -42,7 +42,9 @@ class ParallelHlsFragmentLoader {
     const state = hlsInstance._parallelFragCache;
     state.aborted = true;
     for (const ctrl of state.controllers) {
-      try { ctrl.abort(); } catch (e) {}
+      try {
+        ctrl.abort();
+      } catch (e) {}
     }
     state.controllers.clear();
     state.cache.clear();
@@ -70,7 +72,7 @@ class ParallelHlsFragmentLoader {
   static setPlaylistFragments(hlsInstance, fragments) {
     const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
     state.aborted = false;
-    const urls = Array.from(new Set((fragments || []).map(f => f && f.url).filter(Boolean)));
+    const urls = Array.from(new Set((fragments || []).map((f) => f && f.url).filter(Boolean)));
     state.playlistUrls = urls;
     state.totalSegments = urls.length;
 
@@ -78,7 +80,7 @@ class ParallelHlsFragmentLoader {
     if (state.fullSeriesMode && urls.length > 0 && !state.playlistInitialized) {
       state.playlistInitialized = true;
       state.completedSegments = 0;
-      state.queue = urls.filter(u => !state.cache.has(u) && !state.inFlight.has(u) && !state.delivered.has(u));
+      state.queue = urls.filter((u) => !state.cache.has(u) && !state.inFlight.has(u) && !state.delivered.has(u));
       ParallelHlsFragmentLoader.pumpQueue(state);
     }
   }
@@ -129,7 +131,7 @@ class ParallelHlsFragmentLoader {
             size: data.byteLength,
             tRequest,
             tFirst,
-            tLoad
+            tLoad,
           };
           if (!state.aborted) {
             // Ограничиваем размер кэша (LRU-вытеснение самых старых)
@@ -268,21 +270,18 @@ class DoramaPlayer {
       const now = Date.now();
       if (now - lastSave > 3000 && this.video.duration > 0 && this.currentEpisode) {
         lastSave = now;
-        window.Storage.savePlaybackTime(
-          this.currentEpisode.link,
-          this.video.currentTime,
-          this.video.duration
-        );
+        window.Storage.savePlaybackTime(this.currentEpisode.link, this.video.currentTime, this.video.duration);
 
         if (this.currentDorama) {
           window.Storage.saveHistory({
             doramaUrl: this.currentDorama.doramaUrl,
+            providerId: this.currentDorama.providerId || null,
             title: this.currentDorama.title,
             poster: this.currentDorama.poster,
             episodeTitle: this.currentEpisode.title,
             episodeLink: this.currentEpisode.link,
             currentTime: Math.floor(this.video.currentTime),
-            duration: Math.floor(this.video.duration)
+            duration: Math.floor(this.video.duration),
           });
         }
       }
@@ -297,7 +296,7 @@ class DoramaPlayer {
     window.addEventListener('keydown', (e) => {
       // Игнорируем ввод в поле поиска
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-      
+
       const detailsView = document.getElementById('details-view');
       if (detailsView && detailsView.style.display === 'none') return;
 
@@ -387,7 +386,7 @@ class DoramaPlayer {
 
   playNextEpisode() {
     if (!this.currentEpisode || this.episodesList.length === 0) return;
-    const currentIndex = this.episodesList.findIndex(e => e.link === this.currentEpisode.link);
+    const currentIndex = this.episodesList.findIndex((e) => e.link === this.currentEpisode.link);
     if (currentIndex > -1 && currentIndex + 1 < this.episodesList.length) {
       this.playEpisodeByIndex(currentIndex + 1);
     }
@@ -395,7 +394,7 @@ class DoramaPlayer {
 
   playPrevEpisode() {
     if (!this.currentEpisode || this.episodesList.length === 0) return;
-    const currentIndex = this.episodesList.findIndex(e => e.link === this.currentEpisode.link);
+    const currentIndex = this.episodesList.findIndex((e) => e.link === this.currentEpisode.link);
     if (currentIndex > 0) {
       this.playEpisodeByIndex(currentIndex - 1);
     }
@@ -436,7 +435,7 @@ class DoramaPlayer {
       prefetch5: 5,
       prefetch10: 10,
       prefetch20: 20,
-      prefetch50: 50
+      prefetch50: 50,
     };
     return map[mode] || 0;
   }
@@ -479,7 +478,7 @@ class DoramaPlayer {
     const savedProgress = window.Storage.getPlaybackTime(episode.link);
 
     const applyResume = () => {
-      if (savedProgress && savedProgress.currentTime > 10 && savedProgress.currentTime < (savedProgress.duration - 20)) {
+      if (savedProgress && savedProgress.currentTime > 10 && savedProgress.currentTime < savedProgress.duration - 20) {
         this.video.currentTime = savedProgress.currentTime;
         if (this.resumeToast) {
           this.resumeToast(savedProgress.currentTime);
@@ -520,7 +519,7 @@ class DoramaPlayer {
           const proxyRes = await window.api.startMp4Proxy({
             streamUrl,
             concurrency,
-            fullSeriesMode: isPrefetchMode
+            fullSeriesMode: isPrefetchMode,
           });
           if (this.loadToken !== token) {
             if (proxyRes && proxyRes.sessionId && window.api.stopMp4Proxy) {
@@ -542,9 +541,13 @@ class DoramaPlayer {
         this.video.src = targetSrc;
         this.video.load();
 
-        this.video.addEventListener('loadedmetadata', () => {
-          applyResume();
-        }, { once: true });
+        this.video.addEventListener(
+          'loadedmetadata',
+          () => {
+            applyResume();
+          },
+          { once: true },
+        );
 
         this.video.onerror = () => {
           console.error('HTML5 Video Error:', this.video.error);
@@ -597,7 +600,7 @@ class DoramaPlayer {
       const hlsBufferLen = Math.max(30, parseInt(localStorage.getItem('hls_max_buffer_length'), 10) || 7200);
       const hlsBufferSizeMb = Math.max(60, parseInt(localStorage.getItem('hls_max_buffer_size_mb'), 10) || 1024);
       const rawBackBuffer = localStorage.getItem('hls_back_buffer_length') || 'Infinity';
-      const hlsBackBuffer = rawBackBuffer === 'Infinity' ? Infinity : (parseInt(rawBackBuffer, 10) || 90);
+      const hlsBackBuffer = rawBackBuffer === 'Infinity' ? Infinity : parseInt(rawBackBuffer, 10) || 90;
 
       const hlsConfig = {
         capLevelToPlayerSize: true,
@@ -609,7 +612,7 @@ class DoramaPlayer {
         maxBufferSize: isPrefetchMode ? hlsBufferSizeMb * 1000 * 1000 : 120 * 1000 * 1000,
         backBufferLength: isPrefetchMode ? hlsBackBuffer : 90,
         startFragPrefetch: true,
-        fLoader: ParallelHlsFragmentLoader
+        fLoader: ParallelHlsFragmentLoader,
       };
 
       this.hls = new window.Hls(hlsConfig);
@@ -727,7 +730,7 @@ class DoramaPlayer {
     this.currentKodikQuality = currentQuality;
     this.qualitySelector.style.display = 'flex';
 
-    qualities.forEach(q => {
+    qualities.forEach((q) => {
       const btn = document.createElement('button');
       btn.className = 'quality-btn' + (q === this.currentKodikQuality ? ' active' : '');
       btn.innerText = `${q}p`;
@@ -762,7 +765,7 @@ class DoramaPlayer {
 
   updateQualityActiveBtn(activeBtn) {
     if (!this.qualitySelector) return;
-    this.qualitySelector.querySelectorAll('.quality-btn').forEach(b => b.classList.remove('active'));
+    this.qualitySelector.querySelectorAll('.quality-btn').forEach((b) => b.classList.remove('active'));
     activeBtn.classList.add('active');
   }
 }

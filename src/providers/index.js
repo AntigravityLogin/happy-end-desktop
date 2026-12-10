@@ -6,7 +6,7 @@ const KinogoProvider = require('./kinogo');
 class ProviderManager {
   constructor() {
     this.providers = new Map();
-    
+
     // Регистрируем провайдеры
     this.register(new DoramaLandProvider());
     this.register(new SeasonvarProvider());
@@ -14,7 +14,7 @@ class ProviderManager {
     this.register(new KinogoProvider());
 
     // Провайдер по умолчанию
-    this.currentProviderId = 'doramaland';
+    this.currentProviderId = 'seasonvar';
   }
 
   register(provider) {
@@ -42,6 +42,24 @@ class ProviderManager {
     return this.getProvider(this.currentProviderId);
   }
 
+  /**
+   * Маршрутизация по URL без url.includes(): сначала явный providerId-подсказка
+   * (он хранится в самом элементе/деталях), затем hostname провайдера, затем текущий.
+   */
+  resolveProviderForUrl(url, providerIdHint = null) {
+    if (providerIdHint && this.providers.has(providerIdHint)) {
+      return this.providers.get(providerIdHint);
+    }
+    if (url) {
+      for (const provider of this.providers.values()) {
+        if (typeof provider.matchesUrl === 'function' && provider.matchesUrl(url)) {
+          return provider;
+        }
+      }
+    }
+    return this.getCurrentProvider();
+  }
+
   getAvailableProviders() {
     const list = [];
     for (const [id, prov] of this.providers.entries()) {
@@ -49,7 +67,7 @@ class ProviderManager {
         id: prov.id,
         name: prov.name,
         baseUrl: prov.baseUrl,
-        active: id === this.currentProviderId
+        active: id === this.currentProviderId,
       });
     }
     return list;

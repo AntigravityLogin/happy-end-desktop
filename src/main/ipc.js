@@ -2,10 +2,25 @@
 const { ipcMain, app } = require('electron');
 const providerManager = require('../providers/index');
 const { getValidCached, getStaleCached, setCache, clearCache } = require('./cache');
-const { loadUserData, saveUserData } = require('./user-storage');
+const { loadUserData, scheduleSaveUserData, flushPendingUserData } = require('./user-storage');
+
+// Храним providerId в самих элементах: рендерер передаёт его обратно в fetch-details/fetch-stream,
+// и маршрутизация не зависит от угадывания по подстроке URL.
+function tagItems(items, providerId) {
+  if (!Array.isArray(items)) return items;
+  for (const item of items) {
+    if (item && typeof item === 'object' && !item.providerId) item.providerId = providerId;
+  }
+  return items;
+}
 const mp4Proxy = require('./mp4-proxy');
+const updater = require('./updater');
 
 function registerIpcHandlers() {
+  // Сбросить отложенную запись пользовательских данных при выходе, чтобы дебаунс ничего не терял
+  app.once('before-quit', () => {
+    flushPendingUserData();
+  });
   // Управление провайдерами
   ipcMain.handle('get-providers', async () => {
     return { success: true, providers: providerManager.getAvailableProviders() };
@@ -42,7 +57,8 @@ function registerIpcHandlers() {
 
   ipcMain.handle('save-user-data', async (event, data) => {
     try {
-      const success = saveUserData(data);
+      // Дебаунс в main-процессе: частые сохранения прогресса сливаются в одну запись на диск
+      const success = scheduleSaveUserData(data);
       return { success };
     } catch (err) {
       return { success: false, error: err.message };
@@ -58,8 +74,8 @@ function registerIpcHandlers() {
     if (validCached) return { success: true, items: validCached };
 
     try {
-      const items = await provider.getCatalog(category, page);
-      setCache(cacheKey, items);
+      const items = tagItems(await provider.getCatalog(category, page), provider.id);
+      setCache(cacheKey, items, 'catalog');
       return { success: true, items };
     } catch (err) {
       console.warn(`[Cache Fallback] Ошибка загрузки каталога для ${provider.id}:`, err.message);
@@ -80,8 +96,8 @@ function registerIpcHandlers() {
     if (validCached) return { success: true, items: validCached };
 
     try {
-      const items = await provider.search(query);
-      setCache(cacheKey, items);
+      const items = tagItems(await provider.search(query), provider.id);
+      setCache(cacheKey, items, 'search');
       return { success: true, items };
     } catch (err) {
       console.warn(`[Cache Fallback] Ошибка поиска для ${provider.id}:`, err.message);
@@ -103,7 +119,8 @@ function registerIpcHandlers() {
 
     try {
       const result = await provider.getActorDramas(actorUrl);
-      setCache(cacheKey, result);
+      tagItems(result && result.items, provider.id);
+      setCache(cacheKey, result, 'actor');
       return { success: true, items: result.items, actorName: result.actorName };
     } catch (err) {
       console.warn(`[Cache Fallback] Ошибка загрузки актера для ${provider.id}:`, err.message);
@@ -117,18 +134,8 @@ function registerIpcHandlers() {
 
   // Детальная страница
   ipcMain.handle('fetch-details', async (event, url, providerId = null) => {
-    let provider = null;
-    if (url.includes('seasonvar.ru')) {
-      provider = providerManager.getProvider('seasonvar');
-    } else if (url.includes('kinogo.ec')) {
-      provider = providerManager.getProvider('kinogo');
-    } else if (url.includes('doramy.club')) {
-      provider = providerManager.getProvider('doramyclub');
-    } else if (url.includes('doramaland') || url.startsWith('/')) {
-      provider = providerManager.getProvider('doramaland');
-    } else {
-      provider = providerManager.getProvider(providerId);
-    }
+    // providerId из элемента/подсказки → hostname URL → текущий провайдер (без url.includes)
+    const provider = providerManager.resolveProviderForUrl(url, providerId);
 
     const cacheKey = `details_${provider.id}_${url}`;
     const validCached = getValidCached(cacheKey);
@@ -138,7 +145,9 @@ function registerIpcHandlers() {
       const result = await provider.getDetails(url);
       if (result && result.success) {
         result.providerId = provider.id;
-        setCache(cacheKey, result);
+        tagItems(result.episodes, provider.id);
+        tagItems(result.similar, provider.id);
+        setCache(cacheKey, result, 'details');
       }
       return result;
     } catch (err) {
@@ -191,6 +200,11 @@ function registerIpcHandlers() {
   ipcMain.handle('get-app-version', async () => {
     return { success: true, version: app.getVersion() };
   });
+
+  // Автообновление (electron-updater)
+  ipcMain.handle('check-for-updates', async () => updater.checkForUpdates(true));
+  ipcMain.handle('quit-and-install-update', async () => updater.quitAndInstall());
+  ipcMain.handle('get-update-status', async () => updater.getLastStatus());
 
   // Интерактивное решение капчи / проверки DoramyClub
   ipcMain.handle('doramyclub-solve-captcha', async () => {

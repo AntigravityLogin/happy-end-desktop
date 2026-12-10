@@ -1,11 +1,15 @@
 // Dorama.land Stream Extractor Module
 // Надёжное извлечение HLS-потоков с поддержкой таймаутов, fallback-паттернов и разных зеркал плееров
 
-const fetch = require('node-fetch');
+// Используется глобальный fetch (Node 22+ / Electron main process), зависимость node-fetch не нужна.
+const { USER_AGENT } = require('./src/shared/constants');
 
 class DoramaStreamExtractor {
   constructor(options = {}) {
     this.timeout = options.timeout || 30000;
+    this.userAgent = options.userAgent || USER_AGENT;
+    // Инжекция fetch — для тестов без сети
+    this.fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
   }
 
   async fetchWithTimeout(url, opts = {}, retries = 4, backoff = 2000) {
@@ -13,23 +17,30 @@ class DoramaStreamExtractor {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), this.timeout);
       try {
-        const response = await fetch(url, {
+        const response = await this.fetchImpl(url, {
           ...opts,
-          signal: controller.signal
+          signal: controller.signal,
         });
         clearTimeout(timeoutId);
         return response;
       } catch (error) {
         clearTimeout(timeoutId);
         const isLastAttempt = attempt === retries;
-        const isNetworkOrTimeout = error.name === 'AbortError' || error.code === 'ECONNRESET' || error.code === 'ETIMEDOUT' || error.code === 'ENOTFOUND' || error.message.includes('fetch failed') || error.message.includes('ECONNRESET');
-        
+        const errCode = error.code || error.cause?.code;
+        const isNetworkOrTimeout =
+          error.name === 'AbortError' ||
+          errCode === 'ECONNRESET' ||
+          errCode === 'ETIMEDOUT' ||
+          errCode === 'ENOTFOUND' ||
+          error.message?.includes('fetch failed') ||
+          error.message?.includes('ECONNRESET');
+
         if (isLastAttempt || !isNetworkOrTimeout) {
           throw error;
         }
-        
+
         // Ждем перед следующей попыткой (экспоненциальный бэкофф)
-        await new Promise(resolve => setTimeout(resolve, backoff * attempt));
+        await new Promise((resolve) => setTimeout(resolve, backoff * attempt));
       }
     }
   }
@@ -37,8 +48,8 @@ class DoramaStreamExtractor {
   async getStreamUrl(seriesUrl, pageHtml = null) {
     let html = pageHtml;
     const defaultHeaders = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Referer': seriesUrl
+      'User-Agent': this.userAgent,
+      Referer: seriesUrl,
     };
 
     if (!html) {
@@ -54,7 +65,7 @@ class DoramaStreamExtractor {
     const iframeMatches = [
       html.match(/data-src=["']([^"']*(?:jaswish|player|embed)[^"']*)["']/i),
       html.match(/src=["']([^"']*(?:jaswish|player|embed)[^"']*)["']/i),
-      html.match(/\/\/(?:a\.)?jaswish\.com\/[^\s"'\?]+\?[^\s"']+/i)
+      html.match(/\/\/(?:a\.)?jaswish\.com\/[^\s"'\?]+\?[^\s"']+/i),
     ];
 
     for (const match of iframeMatches) {
@@ -78,14 +89,18 @@ class DoramaStreamExtractor {
     }
 
     iframeUrl = iframeUrl.replace(/&amp;/g, '&');
-    const fullIframeUrl = iframeUrl.startsWith('http') ? iframeUrl : (iframeUrl.startsWith('//') ? 'https:' + iframeUrl : 'https://' + iframeUrl);
+    const fullIframeUrl = iframeUrl.startsWith('http')
+      ? iframeUrl
+      : iframeUrl.startsWith('//')
+        ? 'https:' + iframeUrl
+        : 'https://' + iframeUrl;
 
     // 2. Запрос HTML фрейма плеера с корректным заголовком Referer и повторными попытками
     const playerRes = await this.fetchWithTimeout(fullIframeUrl, {
       headers: {
         ...defaultHeaders,
-        'Referer': seriesUrl
-      }
+        Referer: seriesUrl,
+      },
     });
 
     if (!playerRes.ok) {
@@ -99,7 +114,7 @@ class DoramaStreamExtractor {
       /"hls"\s*:\s*"([^"]+)"/,
       /file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/,
       /src\s*:\s*["']([^"']+\.m3u8[^"']*)["']/,
-      /https?:\/\/[^\s"']+\.m3u8[^\s"']*/
+      /https?:\/\/[^\s"']+\.m3u8[^\s"']*/,
     ];
 
     for (const pattern of hlsPatterns) {

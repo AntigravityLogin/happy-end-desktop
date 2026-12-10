@@ -1,8 +1,10 @@
 // Компоненты интерфейса (карточки дорамо/сериалов)
 
+// Единственное определение formatTime/createCard в приложении (раньше дублировалось в app.js).
 function formatTime(seconds) {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
+  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const m = Math.floor(safe / 60);
+  const s = Math.floor(safe % 60);
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
@@ -55,15 +57,23 @@ function createCard(item, progress = null, onClickCallback = null) {
     if (onClickCallback) {
       onClickCallback(item, progress);
     } else {
-      openDorama(item.link || item.doramaUrl, progress ? progress.episodeLink : null);
+      // providerId хранится в самом элементе — детали откроет нужный провайдер без угадывания по URL
+      openDorama(item.link || item.doramaUrl, progress ? progress.episodeLink : null, item.providerId || null);
     }
   };
 
   return card;
 }
 
-window.DoramaComponents = {
-  createCard,
-  formatTime,
-  resolvePosterUrl
-};
+if (typeof window !== 'undefined') {
+  window.DoramaComponents = {
+    createCard,
+    formatTime,
+    resolvePosterUrl,
+  };
+}
+
+// Для node:test в обычном Node (без DOM доступны чистые функции)
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { createCard, formatTime, resolvePosterUrl };
+}

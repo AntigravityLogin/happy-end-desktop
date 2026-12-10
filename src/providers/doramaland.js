@@ -1,38 +1,27 @@
-const fetch = require('node-fetch');
+// fetch — глобальный (Node 22+ / Electron), без node-fetch
 const cheerio = require('cheerio');
 const DoramaStreamExtractor = require('../../extractor');
+const BaseProvider = require('./base-provider');
+const { USER_AGENT } = require('../shared/constants');
 
 const BASE_URL = 'https://v30.doramaland.plus';
 const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 30000, retries = 3, backoff = 1500) {
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, {
-        ...options,
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-      return res;
-    } catch (error) {
-      clearTimeout(timer);
-      const isLastAttempt = attempt === retries;
-      const isNetworkOrTimeout = error.name === 'AbortError' || error.code === 'ECONNRESET' || error.code === 'ETIMEDOUT' || error.message.includes('fetch failed');
-      if (isLastAttempt || !isNetworkOrTimeout) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, backoff * attempt));
-    }
-  }
-}
-
-class DoramaLandProvider {
+class DoramaLandProvider extends BaseProvider {
   constructor() {
-    this.id = 'doramaland';
-    this.name = 'DoramaLand';
-    this.baseUrl = BASE_URL;
+    super({ id: 'doramaland', name: 'DoramaLand', baseUrl: BASE_URL, hostnames: ['doramaland.plus'] });
+  }
+
+  async fetchWithTimeout(url, options = {}, timeoutMs = 30000, retries = 3, backoff) {
+    return super.fetchWithTimeout(url, options, timeoutMs, retries, { backoffMs: backoff });
+  }
+
+  // Без проверки статуса пустой/заблокированный ответ парсился в «0 дорам» вместо ошибки
+  ensureOk(res) {
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} при загрузке DoramaLand (возможна блокировка DDoS-Guard)`);
+    }
+    return res;
   }
 
   async getCatalog(category = 'all', page = 1) {
@@ -46,13 +35,15 @@ class DoramaLandProvider {
     const limit = 20;
     const offset = (page - 1) * limit;
     const apiUrl = `${this.baseUrl}/api/v2/html/serials?limit=${limit}&offset=${offset}`;
-    const res = await fetchWithTimeout(apiUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' }
-    });
+    const res = this.ensureOk(
+      await this.fetchWithTimeout(apiUrl, {
+        headers: { 'User-Agent': USER_AGENT },
+      }),
+    );
     const data = await res.json();
     const rawItems = data.items || [];
 
-    return rawItems.map(item => {
+    return rawItems.map((item) => {
       let poster = '';
       if (item.poster) {
         poster = item.poster.x1 || item.poster.x2 || '';
@@ -63,19 +54,21 @@ class DoramaLandProvider {
       return {
         title: item.name.replace(/^Дорама\s*/, ''),
         link: fullLink,
-        poster: fullPoster
+        poster: fullPoster,
       };
     });
   }
 
   async getNewEpisodes(page = 1) {
     const apiUrl = `${this.baseUrl}/api/v2/html/episodes?page=${page}`;
-    const res = await fetchWithTimeout(apiUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
-        'X-Requested-With': 'XMLHttpRequest'
-      }
-    });
+    const res = this.ensureOk(
+      await this.fetchWithTimeout(apiUrl, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      }),
+    );
     const html = await res.text();
     const $ = cheerio.load(html);
 
@@ -102,7 +95,7 @@ class DoramaLandProvider {
           serialMap.set(title, {
             title: title,
             link: fullLink,
-            poster: fullPoster
+            poster: fullPoster,
           });
         }
       }
@@ -113,11 +106,13 @@ class DoramaLandProvider {
 
   async search(query) {
     const url = `${this.baseUrl}/search?q=${encodeURIComponent(query)}`;
-    const res = await fetchWithTimeout(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
-      }
-    });
+    const res = this.ensureOk(
+      await this.fetchWithTimeout(url, {
+        headers: {
+          'User-Agent': USER_AGENT,
+        },
+      }),
+    );
     const html = await res.text();
     const $ = cheerio.load(html);
     const items = [];
@@ -137,7 +132,7 @@ class DoramaLandProvider {
         items.push({
           title: title.replace(/^Дорама\s*/i, ''),
           link: link,
-          poster: poster
+          poster: poster,
         });
       }
     });
@@ -147,8 +142,8 @@ class DoramaLandProvider {
 
   async getActorDramas(actorUrl) {
     const targetUrl = actorUrl.startsWith('http') ? actorUrl : this.baseUrl + actorUrl;
-    const res = await fetchWithTimeout(targetUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' }
+    const res = await this.fetchWithTimeout(targetUrl, {
+      headers: { 'User-Agent': USER_AGENT },
     });
     if (!res.ok) {
       throw new Error(`Ошибка загрузки страницы актера: HTTP ${res.status}`);
@@ -156,7 +151,12 @@ class DoramaLandProvider {
     const html = await res.text();
     const $ = cheerio.load(html);
 
-    let actorName = $('h1').text().trim().replace(/ дорамы смотреть онлайн/i, '').replace(/^Актёр\s*/i, '').replace(/^Актриса\s*/i, '');
+    let actorName = $('h1')
+      .text()
+      .trim()
+      .replace(/ дорамы смотреть онлайн/i, '')
+      .replace(/^Актёр\s*/i, '')
+      .replace(/^Актриса\s*/i, '');
 
     const items = [];
     const seen = new Set();
@@ -174,7 +174,7 @@ class DoramaLandProvider {
         items.push({
           title: title.replace(/^Дорама\s*/i, ''),
           link: link,
-          poster: poster
+          poster: poster,
         });
       }
     });
@@ -190,9 +190,11 @@ class DoramaLandProvider {
       targetUrl = this.baseUrl + clean;
     }
 
-    const res = await fetchWithTimeout(targetUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' }
-    });
+    const res = this.ensureOk(
+      await this.fetchWithTimeout(targetUrl, {
+        headers: { 'User-Agent': USER_AGENT },
+      }),
+    );
     const html = await res.text();
     const $ = cheerio.load(html);
 
@@ -201,12 +203,15 @@ class DoramaLandProvider {
       let href = $(el).attr('href');
       let text = $(el).attr('title') || $(el).text().trim();
 
-      if (href && (href.includes('-seriya') || href.includes('-serija')) && !href.includes('#') && !href.includes('/storage/')) {
+      if (
+        href &&
+        (href.includes('-seriya') || href.includes('-serija')) &&
+        !href.includes('#') &&
+        !href.includes('/storage/')
+      ) {
         const lowerText = text.toLowerCase();
-        const isFilteredEp = 
-          lowerText.includes('автосабы') || 
-          lowerText.includes('субтитры') ||
-          lowerText.includes('трейлер');
+        const isFilteredEp =
+          lowerText.includes('автосабы') || lowerText.includes('субтитры') || lowerText.includes('трейлер');
 
         if (!isFilteredEp) {
           href = href.split('#')[0];
@@ -218,7 +223,7 @@ class DoramaLandProvider {
               episodesMap.set(epNum, {
                 number: epNum,
                 title: `Серия ${epNum}`,
-                link: fullLink
+                link: fullLink,
               });
             }
           }
@@ -255,7 +260,8 @@ class DoramaLandProvider {
       }
     }
     if (!descHtml) {
-      descHtml = $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content') || '';
+      descHtml =
+        $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content') || '';
     }
     if (descHtml) {
       const $d = cheerio.load(descHtml);
@@ -279,7 +285,8 @@ class DoramaLandProvider {
 
     const frames = [];
     $('#frames-slider img').each((i, el) => {
-      const src = $(el).attr('data-original') || $(el).attr('data-srcset') || $(el).attr('data-src') || $(el).attr('src');
+      const src =
+        $(el).attr('data-original') || $(el).attr('data-srcset') || $(el).attr('data-src') || $(el).attr('src');
       if (src) {
         let cleanSrc = src.split(' ')[0];
         const fullSrc = cleanSrc.startsWith('http') ? cleanSrc : this.baseUrl + cleanSrc;
@@ -305,8 +312,8 @@ class DoramaLandProvider {
     let actors = [];
     if (serialId) {
       try {
-        const actorsRes = await fetchWithTimeout(`${this.baseUrl}/api/v2/actors/${serialId}/slider`, {
-          headers: { 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': 'Mozilla/5.0' }
+        const actorsRes = await this.fetchWithTimeout(`${this.baseUrl}/api/v2/actors/${serialId}/slider`, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': USER_AGENT },
         });
         if (actorsRes.ok) {
           const actorsHtml = await actorsRes.text();
@@ -347,12 +354,12 @@ class DoramaLandProvider {
       episodes: episodes,
       actors: actors,
       similar: similar,
-      doramaUrl: targetUrl
+      doramaUrl: targetUrl,
     };
   }
 
   async getStream(episodePayload) {
-    let targetUrl = typeof episodePayload === 'object' ? (episodePayload.link || episodePayload.url) : episodePayload;
+    let targetUrl = typeof episodePayload === 'object' ? episodePayload.link || episodePayload.url : episodePayload;
     if (targetUrl && !targetUrl.startsWith('http')) {
       targetUrl = this.baseUrl + targetUrl;
     }

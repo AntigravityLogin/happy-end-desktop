@@ -17,5 +17,13 @@ contextBridge.exposeInMainWorld('api', {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   solveDoramyCaptcha: () => ipcRenderer.invoke('doramyclub-solve-captcha'),
   importDoramyCookie: (cookieValue) => ipcRenderer.invoke('doramyclub-import-cookie', cookieValue),
-  openExternalBrowser: () => ipcRenderer.invoke('doramyclub-open-external')
+  openExternalBrowser: () => ipcRenderer.invoke('doramyclub-open-external'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  quitAndInstallUpdate: () => ipcRenderer.invoke('quit-and-install-update'),
+  getUpdateStatus: () => ipcRenderer.invoke('get-update-status'),
+  onUpdateStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('update-status', listener);
+    return () => ipcRenderer.removeListener('update-status', listener);
+  },
 });

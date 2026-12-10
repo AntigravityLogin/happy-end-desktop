@@ -1,17 +1,19 @@
 const { app, BrowserWindow, session, protocol } = require('electron');
 const path = require('path');
 const { registerIpcHandlers } = require('./src/main/ipc');
+const updater = require('./src/main/updater');
+const { USER_AGENT: DEFAULT_CHROME_UA, SEC_CH_UA } = require('./src/shared/constants');
 
 // Регистрируем кастомный протокол для проксирования изображений через persist-сессии Cloudflare
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'cfimg', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+  { scheme: 'cfimg', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
 // Скрываем флаг автоматизации от антибот-систем (Cloudflare Turnstile)
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
-// Глобальный User-Agent по умолчанию для всех окон и подзапросов Electron (включая iframe Cloudflare)
-const DEFAULT_CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+// Глобальный User-Agent по умолчанию для всех окон и подзапросов Electron (включая iframe Cloudflare).
+// Единый источник — src/shared/constants.js (версия Chrome вразнобой = сигнал детекту).
 app.userAgentFallback = DEFAULT_CHROME_UA;
 
 // Устанавливаем официальное имя приложения для системы и меню бара ДО готовности app
@@ -34,11 +36,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: true
+      webSecurity: true,
     },
     backgroundColor: '#0b0d14',
     title: 'HappyEnd',
-    icon: iconPath
+    icon: iconPath,
   });
 
   // Установка иконки для Dock на macOS
@@ -60,8 +62,8 @@ function createWindow() {
         '*://*.doramy.club/*',
         '*://doramy.club/*',
         '*://*.kinogo.ec/*',
-        '*://kinogo.ec/*'
-      ]
+        '*://kinogo.ec/*',
+      ],
     },
     (details, callback) => {
       const requestHeaders = { ...details.requestHeaders };
@@ -69,7 +71,7 @@ function createWindow() {
 
       if (url.includes('interkh.com') || url.includes('datavex.ws') || url.includes('showvid.ws')) {
         // CDN interkh.com отклоняет Electron User-Agent (HTTP 410) — подставляем стандартный Chrome UA и Referer
-        requestHeaders['User-Agent'] = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+        requestHeaders['User-Agent'] = DEFAULT_CHROME_UA;
         requestHeaders['Referer'] = 'https://api.datavex.ws/';
         requestHeaders['Origin'] = 'https://api.datavex.ws';
         callback({ requestHeaders });
@@ -83,19 +85,21 @@ function createWindow() {
       requestHeaders['User-Agent'] = DEFAULT_CHROME_UA;
       requestHeaders['Referer'] = `${siteOrigin}/`;
       delete requestHeaders['sec-ch-ua'];
-      requestHeaders['Sec-CH-UA'] = '"Chromium";v="158", "Google Chrome";v="158", "Not_A Brand";v="24"';
+      requestHeaders['Sec-CH-UA'] = SEC_CH_UA;
 
-      session.fromPartition(partition).cookies.get({ url })
+      session
+        .fromPartition(partition)
+        .cookies.get({ url })
         .then((cookies) => {
           if (cookies && cookies.length > 0) {
-            requestHeaders['Cookie'] = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+            requestHeaders['Cookie'] = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
           }
           callback({ requestHeaders });
         })
         .catch(() => {
           callback({ requestHeaders });
         });
-    }
+    },
   );
 
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
@@ -120,30 +124,71 @@ app.whenReady().then(() => {
       const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
       const ses = session.fromPartition(partition);
 
-      const res = await ses.fetch(targetUrl, {
-        headers: {
-          'User-Agent': DEFAULT_CHROME_UA,
-          'Referer': `${siteOrigin}/`,
-          'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+      // session.fetch сам по себе куки persist-сессии не прикладывает (Cloudflare отдаёт 403) —
+      // собираем Cookie вручную, как в onBeforeSendHeaders главного окна и fetchViaSessionNet у провайдера
+      const cookies = await ses.cookies.get({ url: targetUrl }).catch(() => []);
+      const headers = {
+        'User-Agent': DEFAULT_CHROME_UA,
+        'Sec-CH-UA': SEC_CH_UA,
+        Referer: `${siteOrigin}/`,
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+      };
+      if (cookies && cookies.length > 0) {
+        headers.Cookie = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+      }
+
+      // Проверено живьём: для doramy.club session.fetch получает 403 (Cloudflare режет стек Chromium),
+      // а global fetch в main-процессе с тем же Cookie отдаёт картинку 200. Поэтому сначала global fetch,
+      // и только если он не сработал — fallback на session.fetch.
+      let res = null;
+      try {
+        res = await fetch(targetUrl, { headers });
+      } catch (_) {
+        res = null;
+      }
+      const isUsable = (r) => r && r.ok && !(r.headers.get('content-type') || '').includes('text/html');
+      if (!isUsable(res)) {
+        try {
+          const fallbackRes = await ses.fetch(targetUrl, { headers });
+          if (isUsable(fallbackRes)) {
+            res = fallbackRes;
+          } else if (!res) {
+            res = fallbackRes;
+          }
+        } catch (_) {
+          // оставляем первый ответ для диагностики ниже
         }
-      });
+      }
+      if (!res) {
+        console.warn(`[cfimg] ${targetUrl} -> нет ответа от обоих путей`);
+        return new Response('', { status: 502 });
+      }
       if (!res.ok) {
+        console.warn(`[cfimg] ${targetUrl} -> HTTP ${res.status}`);
         return new Response('', { status: res.status });
       }
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('text/html')) {
+        console.warn(`[cfimg] ${targetUrl} -> HTML вместо картинки (вероятно, челлендж Cloudflare)`);
         return new Response('', { status: 403 });
       }
       return res;
     } catch (err) {
+      console.error(`[cfimg] Ошибка для ${request.url}:`, err && err.message);
       return new Response('', { status: 502 });
     }
   });
 
   registerIpcHandlers();
   createWindow();
+  // Автообновление: проверка через 5 секунд после старта (только в упакованной сборке)
+  updater.scheduleStartupCheck();
 });
 
+// На всех платформах, включая macOS: закрытие окна завершает приложение
+// (в отличие от стандартного поведения macOS, где крестик лишь скрывает окно,
+// и программа остаётся работать в Dock).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  app.quit();
 });

@@ -1,115 +1,62 @@
-const { BrowserWindow, shell, session } = require('electron');
 const cheerio = require('cheerio');
 const vm = require('vm');
-const fetch = require('node-fetch');
+// fetch — глобальный (Node 22+ / Electron), без node-fetch
 const DoramaStreamExtractor = require('../../extractor');
+const BaseProvider = require('./base-provider');
+const { FALLBACK_POSTER } = require('../shared/constants');
 
 const BASE_URL = 'https://doramy.club';
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+const ELECTRON_PARTITION = 'persist:doramyclub';
 const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
 
-class DoramyClubProvider {
+class DoramyClubProvider extends BaseProvider {
   constructor() {
-    this.id = 'doramyclub';
-    this.name = 'DoramyClub';
-    this.baseUrl = BASE_URL;
-    this.customUserAgent = null;
-  }
-
-  getActiveUserAgent() {
-    return this.customUserAgent || DEFAULT_USER_AGENT;
-  }
-
-  isChallengeHtml(title, html) {
-    const lowerTitle = (title || '').toLowerCase();
-    const lowerHtml = (html || '').toLowerCase();
-    return (
-      !lowerTitle.trim() ||
-      lowerTitle.includes('just a moment') ||
-      lowerTitle.includes('один момент') ||
-      lowerTitle.includes('проверка безопасности') ||
-      lowerTitle.includes('attention required') ||
-      lowerHtml.includes('challenges.cloudflare.com') ||
-      lowerHtml.includes('cf-turnstile') ||
-      lowerHtml.includes('__cf_chl_opt')
-    );
-  }
-
-  applyStealthAndSession(win) {
-    const ua = this.getActiveUserAgent();
-    const ses = win.webContents.session;
-    ses.setUserAgent(ua);
-    win.webContents.setUserAgent(ua);
-
-    if (!ses._stealthHeadersHooked) {
-      ses._stealthHeadersHooked = true;
-      ses.webRequest.onBeforeSendHeaders((details, callback) => {
-        const headers = { ...details.requestHeaders };
-        const activeUa = this.getActiveUserAgent();
-        const chromeMatch = activeUa.match(/Chrome\/(\d+)/);
-        const major = chromeMatch ? chromeMatch[1] : '158';
-        headers['User-Agent'] = activeUa;
-        if (headers['sec-ch-ua'] !== undefined || headers['Sec-CH-UA'] !== undefined) {
-          delete headers['sec-ch-ua'];
-          headers['Sec-CH-UA'] = `"Chromium";v="${major}", "Google Chrome";v="${major}", "Not_A Brand";v="24"`;
-        }
-        callback({ requestHeaders: headers });
-      });
-    }
-
-    win.webContents.on('dom-ready', () => {
-      const chromeMatch = ua.match(/Chrome\/(\d+)/);
-      const major = chromeMatch ? chromeMatch[1] : '158';
-      win.webContents.executeJavaScript(`
-        try {
-          Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-          if (!window.chrome) window.chrome = { runtime: {} };
-          if (navigator.userAgentData) {
-            Object.defineProperty(navigator, 'userAgentData', {
-              get: () => ({
-                brands: [
-                  { brand: 'Chromium', version: '${major}' },
-                  { brand: 'Google Chrome', version: '${major}' },
-                  { brand: 'Not_A Brand', version: '24' }
-                ],
-                mobile: false,
-                platform: 'macOS'
-              })
-            });
-          }
-        } catch (e) {}
-      `).catch(() => {});
+    super({
+      id: 'doramyclub',
+      name: 'DoramyClub',
+      baseUrl: BASE_URL,
+      hostnames: ['doramy.club'],
+      partition: ELECTRON_PARTITION,
     });
   }
 
+  // Старое имя: активный UA может быть переопределён импортированным из браузера (cf_clearance)
+  getActiveUserAgent() {
+    return this.getUserAgent();
+  }
+
+  applyStealthAndSession(win) {
+    this.applyStealth(win);
+  }
+
   async fetchViaSessionNet(url) {
-    const ses = session.fromPartition('persist:doramyclub');
+    const ses = this.getSession(ELECTRON_PARTITION);
     const cookies = await ses.cookies.get({ url: 'https://doramy.club' });
-    const hasClearance = cookies.some(c => c.name === 'cf_clearance' && c.value);
+    const hasClearance = cookies.some((c) => c.name === 'cf_clearance' && c.value);
     if (!hasClearance) return null;
 
-    const cookieHeader = cookies.map(c => `${c.name}=${c.value}`).join('; ');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
     try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': this.getActiveUserAgent(),
-          'Cookie': cookieHeader,
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
-          'Referer': 'https://doramy.club/'
-        }
-      });
+      const res = await this.fetchWithRetry(
+        url,
+        {
+          headers: {
+            'User-Agent': this.getActiveUserAgent(),
+            Cookie: cookieHeader,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+            Referer: 'https://doramy.club/',
+          },
+        },
+        { timeoutMs: 15000, retries: 1 },
+      );
       if (!res.ok) return null;
       const html = await res.text();
-      if (this.isChallengeHtml('', html)) return null;
+      // title=null: проверяем только HTML (раньше с '' проверка всегда срабатывала и быстрый путь был мёртв)
+      if (this.isChallengeHtml(null, html)) return null;
       return html;
-    } catch (e) {
+    } catch (_) {
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -117,96 +64,31 @@ class DoramyClubProvider {
     const fastHtml = await this.fetchViaSessionNet(url);
     if (fastHtml) return fastHtml;
 
-    return new Promise((resolve, reject) => {
-      let win = new BrowserWindow({
-        show: false,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-          partition: 'persist:doramyclub'
-        }
+    try {
+      return await super.fetchHtmlViaElectron(url, {
+        timeoutMs: 20000,
+        settleMs: 1200,
+        htmlExpr: 'document.documentElement.innerHTML',
       });
-      this.applyStealthAndSession(win);
-
-      let finished = false;
-      const cleanup = () => {
-        if (win) {
-          try { win.close(); } catch (e) {}
-          win = null;
-        }
-      };
-
-      const timeout = setTimeout(() => {
-        if (!finished) {
-          finished = true;
-          cleanup();
-          reject(new Error('Cloudflare: превышено время ожидания проверки'));
-        }
-      }, 20000);
-
-      win.webContents.on('did-finish-load', async () => {
-        try {
-          const title = await win.webContents.executeJavaScript('document.title').catch(() => '');
-          if (!title || title.trim() === '' || title.toLowerCase().includes('just a moment') || title.toLowerCase().includes('один момент')) return;
-
-          await new Promise(r => setTimeout(r, 1200));
-          const html = await win.webContents.executeJavaScript('document.documentElement.innerHTML');
-          if (this.isChallengeHtml(title, html)) return;
-
-          if (!finished) {
-            finished = true;
-            clearTimeout(timeout);
-            cleanup();
-            resolve(html);
-          }
-        } catch (err) {
-          if (!finished) {
-            finished = true;
-            clearTimeout(timeout);
-            cleanup();
-            reject(err);
-          }
-        }
-      });
-
-      win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-        if (!isMainFrame) return;
-        if (errorCode === -3) return;
-        if (!finished) {
-          finished = true;
-          clearTimeout(timeout);
-          cleanup();
-          reject(new Error(`Ошибка загрузки: ${errorDescription} (${errorCode})`));
-        }
-      });
-
-      win.loadURL(url, { userAgent: this.getActiveUserAgent() }).catch(err => {
-        if (!finished) {
-          finished = true;
-          clearTimeout(timeout);
-          cleanup();
-          reject(err);
-        }
-      });
-    });
+    } catch (err) {
+      if (/Превышено время ожидания/.test(err.message)) {
+        throw new Error('Cloudflare: превышено время ожидания проверки');
+      }
+      throw err;
+    }
   }
 
   // Перехват реального .m3u8 потока из iframe Kodik через headless Electron BrowserWindow
   async extractKodikStreamViaElectron(kodikUrl, refererUrl) {
     return new Promise((resolve, reject) => {
-      let win = new BrowserWindow({
-        show: false,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-          partition: 'kodik-extractor'
-        }
-      });
+      let win = this.createWindow({ partition: 'kodik-extractor' });
 
       let finished = false;
       const cleanup = () => {
         if (win) {
-          try { win.close(); } catch (e) {}
+          try {
+            win.close();
+          } catch (e) {}
           win = null;
         }
       };
@@ -225,14 +107,18 @@ class DoramyClubProvider {
         if (!finished && (u.includes('.m3u8') || u.includes('.mp4:'))) {
           finished = true;
           clearTimeout(timeout);
-          try { webRequest.onBeforeRequest(null); } catch (e) {}
-          this.pickHighestQualityUrl(u).then(bestUrl => {
-            setTimeout(cleanup, 50);
-            resolve(bestUrl);
-          }).catch(() => {
-            setTimeout(cleanup, 50);
-            resolve(u);
-          });
+          try {
+            webRequest.onBeforeRequest(null);
+          } catch (e) {}
+          this.pickHighestQualityUrl(u)
+            .then((bestUrl) => {
+              setTimeout(cleanup, 50);
+              resolve(bestUrl);
+            })
+            .catch(() => {
+              setTimeout(cleanup, 50);
+              resolve(u);
+            });
         }
         callback({});
       };
@@ -241,12 +127,16 @@ class DoramyClubProvider {
       win.webContents.on('did-finish-load', async () => {
         if (finished) return;
         try {
-          await new Promise(r => setTimeout(r, 1000));
+          await new Promise((r) => setTimeout(r, 1000));
           if (finished || !win) return;
-          await win.webContents.executeJavaScript(`
+          await win.webContents
+            .executeJavaScript(
+              `
             const btn = document.querySelector('.play_button, .vjs-big-play-button, button, #play');
             if (btn) btn.click();
-          `).catch(() => {});
+          `,
+            )
+            .catch(() => {});
         } catch (e) {}
       });
 
@@ -255,16 +145,20 @@ class DoramyClubProvider {
         if (errorCode === -3 || errorCode === -2) return;
         finished = true;
         clearTimeout(timeout);
-        try { webRequest.onBeforeRequest(null); } catch (e) {}
+        try {
+          webRequest.onBeforeRequest(null);
+        } catch (e) {}
         cleanup();
         reject(new Error(`Ошибка загрузки плеера Kodik: ${errorDescription} (${errorCode})`));
       });
 
-      win.loadURL(kodikUrl, { httpReferrer: 'https://doramy.club/' }).catch(err => {
+      win.loadURL(kodikUrl, { httpReferrer: 'https://doramy.club/' }).catch((err) => {
         if (!finished && err && err.code !== 'ERR_ABORTED' && err.code !== 'ERR_FAILED') {
           finished = true;
           clearTimeout(timeout);
-          try { webRequest.onBeforeRequest(null); } catch (e) {}
+          try {
+            webRequest.onBeforeRequest(null);
+          } catch (e) {}
           cleanup();
           reject(err);
         }
@@ -281,10 +175,7 @@ class DoramyClubProvider {
     for (const q of candidates) {
       const candidateUrl = streamUrl.replace(/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i, `/${q}$2`);
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3000);
-        const res = await fetch(candidateUrl, { method: 'HEAD', signal: controller.signal });
-        clearTimeout(timer);
+        const res = await this.fetchWithRetry(candidateUrl, { method: 'HEAD' }, { timeoutMs: 3000, retries: 1 });
         if (res.ok) {
           return candidateUrl;
         }
@@ -334,7 +225,7 @@ class DoramyClubProvider {
             episodes.push({
               title,
               link: fullUrl,
-              doramaUrl
+              doramaUrl,
             });
           });
         });
@@ -360,20 +251,24 @@ class DoramyClubProvider {
         imgEl.attr('data-src'),
         imgEl.attr('data-lazy-src'),
         imgEl.attr('data-original'),
-        imgEl.attr('src')
-      ].filter(s => s && !s.trim().startsWith('data:'));
+        imgEl.attr('src'),
+      ].filter((s) => s && !s.trim().startsWith('data:'));
       const img = rawImgs[0] ? rawImgs[0].trim() : '';
 
       if (href && href.includes('doramy.club/') && href.endsWith('.html') && text.length > 2) {
         if (!seen.has(href)) {
           seen.add(href);
           let fullLink = href.startsWith('http') ? href : this.baseUrl + (href.startsWith('/') ? '' : '/') + href;
-          let poster = img ? (img.startsWith('http') ? img : this.baseUrl + (img.startsWith('/') ? '' : '/') + img) : 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+          let poster = img
+            ? img.startsWith('http')
+              ? img
+              : this.baseUrl + (img.startsWith('/') ? '' : '/') + img
+            : '' + FALLBACK_POSTER + '';
 
           items.push({
             title: text.replace(/^Дорама\s*/i, ''),
             link: fullLink,
-            poster
+            poster,
           });
         }
       }
@@ -389,12 +284,12 @@ class DoramyClubProvider {
 
       const pageNumbers = [1, 2, 3, 4, 5];
       const pagesHtml = await Promise.all(
-        pageNumbers.map(p =>
-          this.fetchHtmlViaElectron(`${this.baseUrl}/page/${p}`).catch(err => {
+        pageNumbers.map((p) =>
+          this.fetchHtmlViaElectron(`${this.baseUrl}/page/${p}`).catch((err) => {
             console.warn(`[DoramyClub] Ошибка загрузки /page/${p}:`, err.message);
             return '';
-          })
-        )
+          }),
+        ),
       );
 
       const items = [];
@@ -436,10 +331,14 @@ class DoramyClubProvider {
       // Actor info
       const actorName = $('section.akter-st h1').first().text().trim();
       const actorImgEl = $('section.akter-st .akter-poster img').first();
-      const rawActorPhoto = actorImgEl.attr('data-src') || actorImgEl.attr('data-lazy-src') || actorImgEl.attr('src') || '';
-      const actorPhoto = rawActorPhoto && !rawActorPhoto.startsWith('data:')
-        ? (rawActorPhoto.startsWith('http') ? rawActorPhoto : this.baseUrl + (rawActorPhoto.startsWith('/') ? '' : '/') + rawActorPhoto)
-        : '';
+      const rawActorPhoto =
+        actorImgEl.attr('data-src') || actorImgEl.attr('data-lazy-src') || actorImgEl.attr('src') || '';
+      const actorPhoto =
+        rawActorPhoto && !rawActorPhoto.startsWith('data:')
+          ? rawActorPhoto.startsWith('http')
+            ? rawActorPhoto
+            : this.baseUrl + (rawActorPhoto.startsWith('/') ? '' : '/') + rawActorPhoto
+          : '';
       const actorPhotoAlt = actorImgEl.attr('alt') || '';
 
       // Actor stats from table
@@ -477,7 +376,7 @@ class DoramyClubProvider {
         let genres = '';
         let episodes = '';
 
-        tables.forEach(table => {
+        tables.forEach((table) => {
           const $table = $(table);
           const className = $table.attr('class') || '';
           const firstTdText = $table.find('td').first().text().trim();
@@ -499,12 +398,16 @@ class DoramyClubProvider {
         items.push({
           title,
           link: href.startsWith('http') ? href : this.baseUrl + (href.startsWith('/') ? '' : '/') + href,
-          poster: poster ? (poster.startsWith('http') ? poster : this.baseUrl + (poster.startsWith('/') ? '' : '/') + poster) : '',
+          poster: poster
+            ? poster.startsWith('http')
+              ? poster
+              : this.baseUrl + (poster.startsWith('/') ? '' : '/') + poster
+            : '',
           countryYear,
           genres,
           episodes,
           status,
-          role
+          role,
         });
       });
 
@@ -514,7 +417,7 @@ class DoramyClubProvider {
         actorPhoto,
         actorPhotoAlt,
         stats,
-        items
+        items,
       };
     } catch (err) {
       console.warn('[DoramyClub] Ошибка загрузки актера:', err.message);
@@ -535,10 +438,16 @@ class DoramyClubProvider {
       poster = this.baseUrl + (poster.startsWith('/') ? '' : '/') + poster;
     }
 
-    const descriptionEl = $('.description .infotext, .description [itemprop="description"], .infotext[itemprop="description"]').first();
+    const descriptionEl = $(
+      '.description .infotext, .description [itemprop="description"], .infotext[itemprop="description"]',
+    ).first();
     let description = '';
     if (descriptionEl.length) {
-      const paragraphs = descriptionEl.find('p').map((i, el) => $(el).text().trim()).get().filter(Boolean);
+      const paragraphs = descriptionEl
+        .find('p')
+        .map((i, el) => $(el).text().trim())
+        .get()
+        .filter(Boolean);
       description = paragraphs.length > 0 ? paragraphs.join('<br><br>') : descriptionEl.text().trim();
     } else {
       description = $('.description, .full-text, .text, .content').not('.slice-btn').text().trim() || '';
@@ -555,19 +464,24 @@ class DoramyClubProvider {
       if (!name || !link || seenActors.has(link)) return;
       seenActors.add(link);
 
-      const rawPhoto = $el.attr('data-img')
-        || $el.attr('data-src')
-        || $el.find('img').attr('data-src')
-        || $el.find('img').attr('src')
-        || '';
+      const rawPhoto =
+        $el.attr('data-img') ||
+        $el.attr('data-src') ||
+        $el.find('img').attr('data-src') ||
+        $el.find('img').attr('src') ||
+        '';
       const cleanPhoto = rawPhoto && !rawPhoto.startsWith('data:') ? rawPhoto.trim() : '';
       const role = $el.attr('data-txt') || '';
 
       actors.push({
         name,
         link: link.startsWith('http') ? link : this.baseUrl + (link.startsWith('/') ? '' : '/') + link,
-        photo: cleanPhoto ? (cleanPhoto.startsWith('http') ? cleanPhoto : this.baseUrl + (cleanPhoto.startsWith('/') ? '' : '/') + cleanPhoto) : '',
-        role
+        photo: cleanPhoto
+          ? cleanPhoto.startsWith('http')
+            ? cleanPhoto
+            : this.baseUrl + (cleanPhoto.startsWith('/') ? '' : '/') + cleanPhoto
+          : '',
+        role,
       });
     });
 
@@ -582,7 +496,7 @@ class DoramyClubProvider {
           episodes.push({
             title: `Плеер ${episodes.length + 1}`,
             link: this.normalizeUrl(epLink),
-            doramaUrl: url
+            doramaUrl: url,
           });
         }
       });
@@ -592,7 +506,7 @@ class DoramyClubProvider {
       episodes.push({
         title: 'Смотреть онлайн',
         link: url,
-        doramaUrl: url
+        doramaUrl: url,
       });
     }
 
@@ -600,10 +514,10 @@ class DoramyClubProvider {
       success: true,
       doramaUrl: url,
       title,
-      poster: poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80',
+      poster: poster || '' + FALLBACK_POSTER + '',
       description,
       episodes,
-      actors
+      actors,
     };
   }
 
@@ -639,7 +553,9 @@ class DoramyClubProvider {
         return await this.extractKodikStreamViaElectron(uvkEpisodes[0].link, targetUrl);
       }
       const $ = cheerio.load(html);
-      const iframeSrc = $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('src') || $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('data-src');
+      const iframeSrc =
+        $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('src') ||
+        $('iframe[src*="kodik"], iframe[data-src*="kodik"]').first().attr('data-src');
       if (iframeSrc) {
         return await this.extractKodikStreamViaElectron(this.normalizeUrl(iframeSrc), targetUrl);
       }
@@ -658,17 +574,10 @@ class DoramyClubProvider {
         }
       };
 
-      let win = new BrowserWindow({
-        show: true,
-        width: 1100,
-        height: 800,
-        title: 'DoramyClub — Пройдите проверку безопасности',
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-          partition: 'persist:doramyclub'
-        }
-      });
+      let win = this.createWindow(
+        { partition: ELECTRON_PARTITION },
+        { show: true, width: 1100, height: 800, title: 'DoramyClub — Пройдите проверку безопасности' },
+      );
       this.applyStealthAndSession(win);
 
       win.webContents.on('did-finish-load', async () => {
@@ -679,7 +588,9 @@ class DoramyClubProvider {
             // Проверка пройдена, куки сохранены в persist:doramyclub — закрываем окно
             setTimeout(() => {
               if (win && !win.isDestroyed()) {
-                try { win.close(); } catch (e) {}
+                try {
+                  win.close();
+                } catch (e) {}
               }
               done();
             }, 1200);
@@ -695,7 +606,7 @@ class DoramyClubProvider {
   }
 
   async importCookieAndTest(payload) {
-    const ses = session.fromPartition('persist:doramyclub');
+    const ses = this.getSession(ELECTRON_PARTITION);
     let cookieStr = '';
     let userAgent = '';
 
@@ -706,7 +617,10 @@ class DoramyClubProvider {
       cookieStr = String(payload || '');
     }
 
-    const cleanVal = cookieStr.trim().replace(/^cf_clearance=/i, '').replace(/;.*$/, '');
+    const cleanVal = cookieStr
+      .trim()
+      .replace(/^cf_clearance=/i, '')
+      .replace(/;.*$/, '');
     if (!cleanVal) {
       throw new Error('Введите значение cookie cf_clearance');
     }
@@ -723,7 +637,7 @@ class DoramyClubProvider {
       path: '/',
       secure: true,
       httpOnly: true,
-      sameSite: 'no_restriction'
+      sameSite: 'no_restriction',
     });
 
     // Проверяем, работает ли cookie с текущим User-Agent
@@ -737,6 +651,7 @@ class DoramyClubProvider {
 
   async openExternalBrowser(url = 'https://doramy.club/') {
     try {
+      const { shell } = require('electron');
       await shell.openExternal(url);
       return { success: true };
     } catch (e) {

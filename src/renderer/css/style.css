@@ -1205,6 +1205,32 @@ video {
   color: #fff;
 }
 
+.update-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(24, 27, 38, 0.97);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
 /* Skeleton Loader Cards */
 .skeleton-card {
   background: var(--bg-card);

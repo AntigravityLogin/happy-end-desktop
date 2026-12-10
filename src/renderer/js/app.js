@@ -2,7 +2,7 @@
 
 let playerInstance = null;
 let currentDetails = null;
-let currentProvider = localStorage.getItem('selected_provider') || 'doramaland';
+let currentProvider = localStorage.getItem('selected_provider') || 'seasonvar';
 
 async function onProviderChanged(newProviderId) {
   currentProvider = newProviderId;
@@ -15,11 +15,12 @@ async function onProviderChanged(newProviderId) {
   goHome();
 }
 
-function formatTime(seconds) {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
-}
+// formatTime и createCard живут в components.js (window.DoramaComponents) — здесь не дублируем,
+// чтобы шаблоны карточек не расходились.
+// ВНИМАНИЕ: только var! В классических скриптах components.js объявляет эти имена глобально
+// (function formatTime/createCard), а const с тем же именем в другом скрипте = SyntaxError
+// «already declared» и весь app.js не выполняется (вечный спиннер, мёртвые кнопки).
+var { formatTime, createCard } = window.DoramaComponents;
 
 function showResumeToast(time) {
   const toast = document.getElementById('resume-toast');
@@ -35,7 +36,7 @@ function showResumeToast(time) {
 function initPlayer() {
   const video = document.getElementById('video');
   const qualityBox = document.getElementById('quality-selector');
-  
+
   playerInstance = new window.DoramaPlayer(video, {
     qualitySelector: qualityBox,
     resumeToast: showResumeToast,
@@ -45,7 +46,7 @@ function initPlayer() {
         b.classList.toggle('active', i === index);
       });
       playEpisode(ep);
-    }
+    },
   });
 
   document.getElementById('prev-ep-btn').onclick = () => playerInstance.playPrevEpisode();
@@ -72,9 +73,9 @@ function stopInfiniteScroll() {
 
 function switchCategory(category, btn) {
   stopInfiniteScroll();
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
-  
+
   goBack();
 
   if (category === 'favorites') {
@@ -92,21 +93,21 @@ async function loadCatalog(category = 'new') {
   showLoading(true, 'Загружаем дорамы...');
   const catalogEl = document.getElementById('catalog');
   catalogEl.innerHTML = '';
-  
+
   let currentCategory = category;
   let currentPage = 1;
   let isLoadingMore = false;
   let hasMorePages = true;
 
   const titles = {
-    'all': 'Популярные дорамы',
-    'new': 'Свежие новинки'
+    all: 'Популярные дорамы',
+    new: 'Свежие новинки',
   };
   document.getElementById('section-title').innerText = titles[category] || 'Каталог дорам';
 
   const res = await window.api.fetchCatalog(category, 1, currentProvider);
   showLoading(false);
-  
+
   const statusEl = document.getElementById('status');
 
   if (!res.success) {
@@ -125,14 +126,17 @@ async function loadCatalog(category = 'new') {
 
   if (allItems.length === 0) {
     if (currentProvider === 'doramyclub') {
-      renderDoramyCloudflareUI(catalogEl, 'Cloudflare защищает сайт doramy.club. Пройдите проверку или вставьте cookie из браузера');
+      renderDoramyCloudflareUI(
+        catalogEl,
+        'Cloudflare защищает сайт doramy.club. Пройдите проверку или вставьте cookie из браузера',
+      );
       return;
     }
     catalogEl.innerHTML = `<div class="empty-state"><h3>Список пуст</h3><p>По вашему запросу ничего не найдено</p></div>`;
     return;
   }
 
-  allItems.forEach(item => {
+  allItems.forEach((item) => {
     catalogEl.appendChild(createCard(item));
   });
 
@@ -160,9 +164,9 @@ async function loadCatalog(category = 'new') {
 
       if (nextRes.success && nextRes.items && nextRes.items.length > 0) {
         // Убираем дубликаты по ссылке
-        const existingLinks = new Set(allItems.map(i => i.link));
-        const newItems = nextRes.items.filter(i => !existingLinks.has(i.link));
-        
+        const existingLinks = new Set(allItems.map((i) => i.link));
+        const newItems = nextRes.items.filter((i) => !existingLinks.has(i.link));
+
         if (newItems.length === 0) {
           hasMorePages = false;
           return;
@@ -170,7 +174,7 @@ async function loadCatalog(category = 'new') {
 
         allItems.push(...newItems);
         statusEl.innerText = `${allItems.length} дорам`;
-        newItems.forEach(item => {
+        newItems.forEach((item) => {
           catalogEl.appendChild(createCard(item));
         });
       } else {
@@ -181,46 +185,6 @@ async function loadCatalog(category = 'new') {
 
   window.addEventListener('scroll', window._scrollHandler, { passive: true });
   document.addEventListener('scroll', window._scrollHandler, { passive: true });
-
-
-}
-
-function createCard(item, progress = null) {
-  const card = document.createElement('div');
-  card.className = 'card';
-
-  let progressHtml = '';
-  let metaHtml = `<span>HD качество</span><span style="color: #6366f1;">Смотреть</span>`;
-
-  if (progress && progress.duration > 0) {
-    const percent = Math.min(100, Math.floor((progress.currentTime / progress.duration) * 100));
-    progressHtml = `
-      <div class="card-progress-bar">
-        <div class="card-progress-fill" style="width: ${percent}%;"></div>
-      </div>
-    `;
-    metaHtml = `<span>${progress.episodeTitle || 'Серия'}</span><span style="color: #a855f7;">${formatTime(progress.currentTime)} / ${formatTime(progress.duration)}</span>`;
-  }
-
-  card.innerHTML = `
-    <div class="card-thumb">
-      <img src="${window.DoramaComponents.resolvePosterUrl(item.poster)}" alt="${item.title}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
-      <div class="card-play-overlay">
-        <div class="card-play-btn">
-          <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-        </div>
-      </div>
-      ${progressHtml}
-    </div>
-    <div class="card-body">
-      <div class="card-title" title="${item.title}">${item.title}</div>
-      <div class="card-meta">
-        ${metaHtml}
-      </div>
-    </div>
-  `;
-  card.onclick = () => openDorama(item.link || item.doramaUrl, progress ? progress.episodeLink : null);
-  return card;
 }
 
 function loadFavorites() {
@@ -243,7 +207,7 @@ function loadFavorites() {
     return;
   }
 
-  favs.forEach(item => {
+  favs.forEach((item) => {
     catalogEl.appendChild(createCard(item));
   });
 }
@@ -268,17 +232,21 @@ function loadHistory() {
     return;
   }
 
-  history.forEach(item => {
-    const card = createCard({
-      link: item.doramaUrl,
-      title: item.title,
-      poster: item.poster
-    }, {
-      episodeTitle: item.episodeTitle,
-      episodeLink: item.episodeLink,
-      currentTime: item.currentTime,
-      duration: item.duration
-    });
+  history.forEach((item) => {
+    const card = createCard(
+      {
+        link: item.doramaUrl,
+        title: item.title,
+        poster: item.poster,
+        providerId: item.providerId || null,
+      },
+      {
+        episodeTitle: item.episodeTitle,
+        episodeLink: item.episodeLink,
+        currentTime: item.currentTime,
+        duration: item.duration,
+      },
+    );
 
     // Добавляем кнопку удаления записи (крестик)
     const deleteBtn = document.createElement('button');
@@ -300,18 +268,18 @@ function loadHistory() {
 async function searchDramas() {
   const query = document.getElementById('search-input').value.trim();
   if (!query) return;
-  
+
   stopInfiniteScroll();
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
   goBack();
   showLoading(true, `Ищем «${query}»...`);
   const catalogEl = document.getElementById('catalog');
   catalogEl.innerHTML = '';
   document.getElementById('section-title').innerText = `Поиск: ${query}`;
-  
+
   const res = await window.api.searchDramas(query, currentProvider);
   showLoading(false);
-  
+
   const statusEl = document.getElementById('status');
 
   if (!res.success) {
@@ -328,14 +296,14 @@ async function searchDramas() {
     return;
   }
 
-  res.items.forEach(item => {
+  res.items.forEach((item) => {
     catalogEl.appendChild(createCard(item));
   });
 }
 
 async function openActor(actorUrl, actorName) {
   stopInfiniteScroll();
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
   goBack();
   showLoading(true, `Загружаем дорамы с актёром ${actorName}...`);
   const catalogEl = document.getElementById('catalog');
@@ -362,7 +330,7 @@ async function openActor(actorUrl, actorName) {
     return;
   }
 
-  items.forEach(item => {
+  items.forEach((item) => {
     catalogEl.appendChild(createCard(item));
   });
 }
@@ -413,12 +381,13 @@ function getActorFallbackSvg(name) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-async function openDorama(url, autoPlayEpisodeLink = null) {
+async function openDorama(url, autoPlayEpisodeLink = null, providerId = null) {
   document.getElementById('catalog').style.display = 'none';
   document.getElementById('section-bar').style.display = 'none';
   showLoading(true, 'Загружаем дораму и серии...');
 
-  const res = await window.api.fetchDetails(url, currentProvider);
+  // providerId элемента в приоритете; текущий провайдер — только если элемент старый (без providerId)
+  const res = await window.api.fetchDetails(url, providerId || currentProvider);
   showLoading(false);
 
   if (!res.success) {
@@ -429,13 +398,18 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
 
   currentDetails = res;
   document.getElementById('details-view').style.display = 'flex';
-  
+
   document.getElementById('dorama-title').innerText = res.title;
   document.getElementById('dorama-desc').innerHTML = res.description || 'Описание отсутствует.';
-  
+
   const posterImg = document.getElementById('detail-poster');
   if (res.poster) {
     const resolvedPoster = window.DoramaComponents.resolvePosterUrl(res.poster);
+    // Если прокси/CDN не отдаст картинку — заглушка вместо битого изображения (как на карточках каталога)
+    posterImg.onerror = () => {
+      posterImg.onerror = null;
+      posterImg.src = 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+    };
     posterImg.src = resolvedPoster;
     posterImg.style.cursor = 'zoom-in';
     posterImg.onclick = () => openLightbox(resolvedPoster);
@@ -451,7 +425,8 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
     window.Storage.toggleFavorite({
       link: res.doramaUrl,
       title: res.title,
-      poster: res.poster
+      poster: res.poster,
+      providerId: res.providerId || null,
     });
     updateFavButton();
   };
@@ -462,7 +437,7 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
   framesContainer.innerHTML = '';
   if (res.frames && res.frames.length > 0) {
     framesSection.style.display = 'flex';
-    res.frames.forEach(frameUrl => {
+    res.frames.forEach((frameUrl) => {
       const frameDiv = document.createElement('div');
       frameDiv.className = 'frame-item';
       frameDiv.style.cursor = 'zoom-in';
@@ -480,7 +455,7 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
   actorsContainer.innerHTML = '';
   if (res.actors && res.actors.length > 0) {
     actorsSection.style.display = 'flex';
-    res.actors.forEach(actor => {
+    res.actors.forEach((actor) => {
       const actorDiv = document.createElement('div');
       actorDiv.className = 'actor-item';
       const actorFallback = getActorFallbackSvg(actor.name);
@@ -510,7 +485,7 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
   similarContainer.innerHTML = '';
   if (res.similar && res.similar.length > 0) {
     similarSection.style.display = 'flex';
-    res.similar.forEach(item => {
+    res.similar.forEach((item) => {
       similarContainer.appendChild(createCard(item));
     });
   } else {
@@ -534,7 +509,7 @@ async function openDorama(url, autoPlayEpisodeLink = null) {
       btn.className = 'episode-btn';
       btn.innerText = ep.title || `Серия ${index + 1}`;
       btn.onclick = () => {
-        document.querySelectorAll('.episode-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.episode-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         playEpisode(ep);
       };
@@ -566,10 +541,10 @@ function updateFavButton() {
 async function playEpisode(episode) {
   const video = document.getElementById('video');
   video.pause();
-  
+
   const payload = {
     ...episode,
-    providerId: currentDetails ? currentDetails.providerId : currentProvider
+    providerId: currentDetails ? currentDetails.providerId : currentProvider,
   };
   const res = await window.api.fetchStream(payload, currentProvider);
   if (!res.success || !res.videoUrl) {
@@ -793,7 +768,7 @@ async function openActorDramasFromModal() {
       const grid = document.getElementById('actor-modal-dramas-grid');
       grid.innerHTML = '';
 
-      res.items.forEach(item => {
+      res.items.forEach((item) => {
         const card = document.createElement('div');
         card.className = 'actor-modal-drama-card';
         card.innerHTML = `
@@ -913,7 +888,67 @@ window.addEventListener('DOMContentLoaded', async () => {
   initPlayer();
   loadCatalog('new');
   loadAppVersion();
+  initUpdater();
 });
+
+function renderUpdateStatus(status) {
+  if (!status) return;
+  const textEl = document.getElementById('update-status-text');
+  const installBtn = document.getElementById('install-update-btn');
+  const banner = document.getElementById('update-banner');
+  const bannerText = document.getElementById('update-banner-text');
+  const messages = {
+    unsupported: 'Автообновление доступно в установленной сборке (macOS/Windows)',
+    checking: 'Идёт проверка обновлений…',
+    available: `Доступна версия ${status.version || ''} — скачивание…`,
+    'not-available': 'У вас последняя версия',
+    downloading: `Скачивание обновления… ${status.percent ?? 0}%`,
+    downloaded: `Версия ${status.version || ''} готова к установке`,
+    error: `Ошибка проверки обновлений${status.error ? `: ${status.error}` : ''}`,
+  };
+  if (textEl) textEl.textContent = messages[status.status] || status.status;
+  const isDownloaded = status.status === 'downloaded';
+  if (installBtn) installBtn.style.display = isDownloaded ? '' : 'none';
+  if (banner && isDownloaded) {
+    banner.style.display = 'flex';
+    if (bannerText) bannerText.textContent = messages.downloaded;
+  }
+}
+
+function dismissUpdateBanner() {
+  const banner = document.getElementById('update-banner');
+  if (banner) banner.style.display = 'none';
+}
+
+async function onCheckUpdatesClicked() {
+  try {
+    const res = await window.api.checkForUpdates();
+    if (res && !res.supported && res.status === 'unsupported') {
+      renderUpdateStatus({ status: 'unsupported' });
+    } else if (res && res.error) {
+      renderUpdateStatus({ status: 'error', error: res.error });
+    }
+  } catch (e) {
+    renderUpdateStatus({ status: 'error', error: e.message });
+  }
+}
+
+async function onInstallUpdateClicked() {
+  try {
+    await window.api.quitAndInstallUpdate();
+  } catch (e) {
+    console.error('Failed to install update:', e);
+  }
+}
+
+function initUpdater() {
+  if (!window.api?.onUpdateStatus) return;
+  window.api.onUpdateStatus(renderUpdateStatus);
+  window.api
+    .getUpdateStatus()
+    .then((res) => renderUpdateStatus(res))
+    .catch(() => {});
+}
 
 async function loadAppVersion() {
   try {

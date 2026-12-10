@@ -1,35 +1,27 @@
-const fetch = require('node-fetch');
+// fetch — глобальный (Node 22+ / Electron), без node-fetch
 const cheerio = require('cheerio');
+const BaseProvider = require('./base-provider');
 
-class SeasonvarProvider {
+class SeasonvarProvider extends BaseProvider {
   constructor(options = {}) {
-    this.id = 'seasonvar';
-    this.name = 'Seasonvar';
-    this.baseUrl = (options.baseUrl || 'https://seasonvar.ru').replace(/\/+$/, '');
+    super({
+      id: 'seasonvar',
+      name: 'Seasonvar',
+      baseUrl: options.baseUrl || 'https://seasonvar.ru',
+      hostnames: ['seasonvar.ru'],
+    });
   }
 
   async fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const headers = {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Referer': this.baseUrl,
-        ...(options.headers || {})
-      };
-      const res = await fetch(url, {
-        ...options,
-        headers,
-        signal: controller.signal
-      });
-      return res;
+      return await super.fetchWithTimeout(url, options, timeoutMs, 1);
     } catch (err) {
-      if (err.name === 'AbortError' || err.type === 'system' || err.code === 'ETIMEDOUT') {
-        throw new Error(`Превышено время ожидания ответа от Seasonvar. Проверьте интернет-соединение или доступность сайта.`);
+      if (/Превышено время ожидания ответа\./.test(err.message)) {
+        throw new Error(
+          'Превышено время ожидания ответа от Seasonvar. Проверьте интернет-соединение или доступность сайта.',
+        );
       }
       throw err;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -50,7 +42,7 @@ class SeasonvarProvider {
       if (href && text && !seen.has(href)) {
         seen.add(href);
         const fullLink = href.startsWith('http') ? href : `${this.baseUrl}/${href.replace(/^\//, '')}`;
-        
+
         // Извлекаем уникальный числовой ID сериала для постера CDN
         let serialId = $(el).attr('data-id');
         if (!serialId) {
@@ -76,7 +68,8 @@ class SeasonvarProvider {
         items.push({
           title: cleanTitle,
           link: fullLink,
-          poster: poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'
+          poster:
+            poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80',
         });
       }
     });
@@ -88,12 +81,17 @@ class SeasonvarProvider {
   async search(query) {
     const searchUrl = `${this.baseUrl}/autocomplete.php?query=${encodeURIComponent(query)}`;
     const res = await this.fetchWithTimeout(searchUrl, {
-      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
     });
     const data = await res.json();
     const items = [];
 
-    const suggestions = data && data.suggestions && Array.isArray(data.suggestions.valu) ? data.suggestions.valu : (Array.isArray(data.suggestions) ? data.suggestions : []);
+    const suggestions =
+      data && data.suggestions && Array.isArray(data.suggestions.valu)
+        ? data.suggestions.valu
+        : Array.isArray(data.suggestions)
+          ? data.suggestions
+          : [];
     const slugs = data && Array.isArray(data.data) ? data.data : [];
 
     if (suggestions.length > 0 && slugs.length > 0) {
@@ -101,10 +99,8 @@ class SeasonvarProvider {
         const title = suggestions[i];
         const linkSlug = slugs[i];
         if (title && linkSlug) {
-          const fullLink = linkSlug.startsWith('http') 
-            ? linkSlug 
-            : `${this.baseUrl}/${linkSlug.replace(/^\//, '')}`;
-          
+          const fullLink = linkSlug.startsWith('http') ? linkSlug : `${this.baseUrl}/${linkSlug.replace(/^\//, '')}`;
+
           let serialId = '';
           if (data.id && data.id[i]) {
             serialId = data.id[i];
@@ -113,14 +109,14 @@ class SeasonvarProvider {
             if (m) serialId = m[1];
           }
 
-          const poster = serialId 
-            ? `https://cdn.svstat.net/oblojka/${serialId}.jpg` 
+          const poster = serialId
+            ? `https://cdn.svstat.net/oblojka/${serialId}.jpg`
             : 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
 
           items.push({
             title: title.replace(/<[^>]*>/g, '').trim(),
             link: fullLink,
-            poster: poster
+            poster: poster,
           });
         }
       }
@@ -139,13 +135,18 @@ class SeasonvarProvider {
     const html = await res.text();
     const $ = cheerio.load(html);
 
-    const title = $('h1').first().text().trim() || $('title').text().replace(/смотреть онлайн.*/i, '').trim();
-    
+    const title =
+      $('h1').first().text().trim() ||
+      $('title')
+        .text()
+        .replace(/смотреть онлайн.*/i, '')
+        .trim();
+
     let poster = $('.poster img, .pgs-sinfo img, .pgs-poster img, .rside-p img').first().attr('src') || '';
     if (!poster) {
       poster = $('meta[property="og:image"]').attr('content') || '';
     }
-    
+
     // Если постер не найден или заглушка, пробуем serialId из URL
     if (!poster || poster.includes('cats.png')) {
       const matchId = url.match(/serial-(\d+)-/);
@@ -160,7 +161,8 @@ class SeasonvarProvider {
 
     let description = $('.pgs-sdescription, .description, [itemprop="description"]').text().trim();
     if (!description) {
-      description = $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content') || '';
+      description =
+        $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content') || '';
     }
 
     // Извлечение плейлиста Seasonvar
@@ -178,21 +180,21 @@ class SeasonvarProvider {
 
       try {
         const plRes = await this.fetchWithTimeout(fullPlaylistUrl, {
-          headers: { Referer: url }
+          headers: { Referer: url },
         });
         const plData = await plRes.json();
-        
+
         if (Array.isArray(plData)) {
           plData.forEach((item, index) => {
             const rawFile = item.file || '';
             const epTitle = (item.title || `Серия ${index + 1}`).replace(/<[^>]*>/g, ' ').trim();
-            const epNum = parseInt(item.id || (index + 1), 10);
+            const epNum = parseInt(item.id || index + 1, 10);
 
             episodes.push({
               number: epNum,
               title: epTitle,
               link: url, // страница для контекста
-              streamData: rawFile // зашифрованная строка файла seasonvar
+              streamData: rawFile, // зашифрованная строка файла seasonvar
             });
           });
         }
@@ -210,7 +212,7 @@ class SeasonvarProvider {
       episodes: episodes,
       actors: [],
       similar: [],
-      doramaUrl: url
+      doramaUrl: url,
     };
   }
 

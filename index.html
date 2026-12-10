@@ -26,8 +26,8 @@
     <div class="provider-selector-container">
       <label for="provider-select" class="provider-label">Источник:</label>
       <select id="provider-select" class="provider-selector" onchange="onProviderChanged(this.value)">
+        <option value="seasonvar" selected>Seasonvar (Сериалы)</option>
         <option value="doramaland">DoramaLand (Дорамы)</option>
-        <option value="seasonvar">Seasonvar (Сериалы)</option>
         <option value="doramyclub">DoramyClub (Дорамы)</option>
         <option value="kinogo">Kinogo (Фильмы и сериалы)</option>
       </select>
@@ -224,6 +224,16 @@
           <div class="settings-label">Версия приложения</div>
           <div id="app-version" style="font-size: 13px; font-weight: 600; color: var(--accent);">Loading...</div>
         </div>
+        <div class="settings-group">
+          <div>
+            <div class="settings-label">Обновления приложения</div>
+            <div class="settings-sub" id="update-status-text">Проверка выполняется автоматически после запуска</div>
+          </div>
+          <div class="update-actions">
+            <button class="settings-btn" id="check-updates-btn" onclick="onCheckUpdatesClicked()">Проверить</button>
+            <button class="settings-btn" id="install-update-btn" style="display: none;" onclick="onInstallUpdateClicked()">Перезапустить и установить</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -256,6 +266,13 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Автообновление: баннер готовой к установке версии -->
+  <div class="update-banner" id="update-banner" style="display: none;">
+    <span id="update-banner-text">Доступно обновление</span>
+    <button class="settings-btn" onclick="onInstallUpdateClicked()">Перезапустить и установить</button>
+    <button class="settings-btn" onclick="dismissUpdateBanner()">✕</button>
   </div>
 
   <!-- Application Modules -->
