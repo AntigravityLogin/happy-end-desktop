@@ -116,7 +116,7 @@ async function loadCatalog(category = 'new') {
       renderDoramyCloudflareUI(catalogEl, res.error);
       return;
     }
-    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${res.error}</p></div>`;
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${escapeHtml(res.error)}</p></div>`;
     return;
   }
 
@@ -284,7 +284,7 @@ async function searchDramas() {
 
   if (!res.success) {
     statusEl.innerText = 'Ошибка поиска';
-    catalogEl.innerHTML = `<div class="empty-state"><h3>Ошибка выполнения поиска</h3><p>${res.error}</p></div>`;
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Ошибка выполнения поиска</h3><p>${escapeHtml(res.error)}</p></div>`;
     return;
   }
 
@@ -317,7 +317,7 @@ async function openActor(actorUrl, actorName) {
 
   if (!res.success) {
     statusEl.innerText = 'Ошибка загрузки';
-    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${res.error}</p></div>`;
+    catalogEl.innerHTML = `<div class="empty-state"><h3>Не удалось загрузить данные</h3><p>${escapeHtml(res.error)}</p></div>`;
     return;
   }
 
@@ -358,12 +358,18 @@ function openActorModal(actor) {
 
   // Show basic info (role if available)
   if (actor.role) {
-    document.getElementById('actor-modal-stats').innerHTML = `
-      <div class="actor-modal-stat">
-        <span class="actor-modal-stat-label">Роль в дораме:</span>
-        <span>${actor.role}</span>
-      </div>
-    `;
+    const statsEl = document.getElementById('actor-modal-stats');
+    statsEl.innerHTML = '';
+    const statDiv = document.createElement('div');
+    statDiv.className = 'actor-modal-stat';
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'actor-modal-stat-label';
+    labelSpan.textContent = 'Роль в дораме:';
+    const roleSpan = document.createElement('span');
+    roleSpan.textContent = actor.role;
+    statDiv.appendChild(labelSpan);
+    statDiv.appendChild(roleSpan);
+    statsEl.appendChild(statDiv);
   } else {
     document.getElementById('actor-modal-stats').innerHTML = '';
   }
@@ -377,7 +383,7 @@ function openActorModal(actor) {
 
 function getActorFallbackSvg(name) {
   const letter = (name || '?').trim().charAt(0).toUpperCase() || '?';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs><rect width="160" height="160" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="64" font-weight="700">${letter}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs><rect width="160" height="160" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="64" font-weight="700">${escapeHtml(letter)}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -400,7 +406,7 @@ async function openDorama(url, autoPlayEpisodeLink = null, providerId = null) {
   document.getElementById('details-view').style.display = 'flex';
 
   document.getElementById('dorama-title').innerText = res.title;
-  document.getElementById('dorama-desc').innerHTML = res.description || 'Описание отсутствует.';
+  document.getElementById('dorama-desc').innerHTML = escapeHtml(res.description || 'Описание отсутствует.');
 
   const posterImg = document.getElementById('detail-poster');
   if (res.poster) {
@@ -441,7 +447,13 @@ async function openDorama(url, autoPlayEpisodeLink = null, providerId = null) {
       const frameDiv = document.createElement('div');
       frameDiv.className = 'frame-item';
       frameDiv.style.cursor = 'zoom-in';
-      frameDiv.innerHTML = `<img src="${frameUrl}" alt="Кадр" onerror="this.parentElement.style.display='none'">`;
+      const frameImg = document.createElement('img');
+      frameImg.src = frameUrl;
+      frameImg.alt = 'Кадр';
+      frameImg.onerror = () => {
+        frameDiv.style.display = 'none';
+      };
+      frameDiv.appendChild(frameImg);
       frameDiv.onclick = () => openLightbox(frameUrl);
       framesContainer.appendChild(frameDiv);
     });
@@ -460,17 +472,27 @@ async function openDorama(url, autoPlayEpisodeLink = null, providerId = null) {
       actorDiv.className = 'actor-item';
       const actorFallback = getActorFallbackSvg(actor.name);
       const actorPhotoSrc = window.DoramaComponents.resolvePosterUrl(actor.photo) || actorFallback;
-      actorDiv.innerHTML = `
-        <img src="${actorPhotoSrc}" alt="${actor.name}" class="actor-photo" loading="lazy">
-        <div class="actor-name" title="${actor.name}">${actor.name}</div>
-        ${actor.role ? `<div class="actor-role" title="${actor.role}">${actor.role}</div>` : ''}
-      `;
-      const imgEl = actorDiv.querySelector('img');
-      if (imgEl) {
-        imgEl.onerror = () => {
-          imgEl.onerror = null;
-          imgEl.src = actorFallback;
-        };
+      const img = document.createElement('img');
+      img.src = actorPhotoSrc;
+      img.alt = actor.name;
+      img.className = 'actor-photo';
+      img.loading = 'lazy';
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = actorFallback;
+      };
+      actorDiv.appendChild(img);
+      const nameDiv = document.createElement('div');
+      nameDiv.className = 'actor-name';
+      nameDiv.title = actor.name;
+      nameDiv.textContent = actor.name;
+      actorDiv.appendChild(nameDiv);
+      if (actor.role) {
+        const roleDiv = document.createElement('div');
+        roleDiv.className = 'actor-role';
+        roleDiv.title = actor.role;
+        roleDiv.textContent = actor.role;
+        actorDiv.appendChild(roleDiv);
       }
       actorDiv.onclick = () => openActorModal(actor);
       actorsContainer.appendChild(actorDiv);
@@ -721,12 +743,18 @@ function openActorModal(actor) {
 
   // Show basic info (role if available)
   if (actor.role) {
-    document.getElementById('actor-modal-stats').innerHTML = `
-      <div class="actor-modal-stat">
-        <span class="actor-modal-stat-label">Роль в дораме:</span>
-        <span>${actor.role}</span>
-      </div>
-    `;
+    const statsEl = document.getElementById('actor-modal-stats');
+    statsEl.innerHTML = '';
+    const statDiv = document.createElement('div');
+    statDiv.className = 'actor-modal-stat';
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'actor-modal-stat-label';
+    labelSpan.textContent = 'Роль в дораме:';
+    const roleSpan = document.createElement('span');
+    roleSpan.textContent = actor.role;
+    statDiv.appendChild(labelSpan);
+    statDiv.appendChild(roleSpan);
+    statsEl.appendChild(statDiv);
   } else {
     document.getElementById('actor-modal-stats').innerHTML = '';
   }
@@ -771,18 +799,47 @@ async function openActorDramasFromModal() {
       res.items.forEach((item) => {
         const card = document.createElement('div');
         card.className = 'actor-modal-drama-card';
-        card.innerHTML = `
-          <img src="${window.DoramaComponents.resolvePosterUrl(item.poster) || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'}" alt="${item.title}" class="actor-modal-drama-poster" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80'">
-          <div class="actor-modal-drama-info">
-            <div class="actor-modal-drama-title">${item.title}</div>
-            <div class="actor-modal-drama-meta">
-              <span>${item.countryYear || ''}</span>
-              ${item.episodes ? `<span>${item.episodes}</span>` : ''}
-              ${item.role ? `<span>${item.role}</span>` : ''}
-              ${item.status ? `<span style="color: #10b981;">${item.status}</span>` : ''}
-            </div>
-          </div>
-        `;
+        const img = document.createElement('img');
+        img.src =
+          window.DoramaComponents.resolvePosterUrl(item.poster) ||
+          'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+        img.alt = item.title;
+        img.className = 'actor-modal-drama-poster';
+        img.loading = 'lazy';
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?auto=format&fit=crop&w=400&q=80';
+        };
+        card.appendChild(img);
+        const info = document.createElement('div');
+        info.className = 'actor-modal-drama-info';
+        const title = document.createElement('div');
+        title.className = 'actor-modal-drama-title';
+        title.textContent = item.title;
+        info.appendChild(title);
+        const meta = document.createElement('div');
+        meta.className = 'actor-modal-drama-meta';
+        const countryYear = document.createElement('span');
+        countryYear.textContent = item.countryYear || '';
+        meta.appendChild(countryYear);
+        if (item.episodes) {
+          const epSpan = document.createElement('span');
+          epSpan.textContent = item.episodes;
+          meta.appendChild(epSpan);
+        }
+        if (item.role) {
+          const roleSpan = document.createElement('span');
+          roleSpan.textContent = item.role;
+          meta.appendChild(roleSpan);
+        }
+        if (item.status) {
+          const statusSpan = document.createElement('span');
+          statusSpan.textContent = item.status;
+          statusSpan.style.color = '#10b981';
+          meta.appendChild(statusSpan);
+        }
+        info.appendChild(meta);
+        card.appendChild(info);
         card.onclick = () => {
           closeActorModal();
           openDorama(item.link);
@@ -836,7 +893,7 @@ function renderDoramyCloudflareUI(catalogEl, message) {
   catalogEl.innerHTML = `
     <div class="empty-state">
       <h3>Требуется проверка Cloudflare</h3>
-      <p>${message}</p>
+      <p>${escapeHtml(message)}</p>
       <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px; flex-wrap: wrap;">
         <button class="action-btn" style="background: #6366f1; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="solveDoramyCaptcha()">🛡️ Пройти проверку в окне</button>
         <button class="action-btn" style="background: #10b981; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; font-weight: 650;" onclick="openDoramyExternal()">🌐 Открыть в Safari / Chrome</button>

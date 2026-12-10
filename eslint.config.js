@@ -55,6 +55,8 @@ module.exports = [
         openDorama: 'readonly',
         openActorModal: 'readonly',
         getActorFallbackSvg: 'readonly',
+        // escapeHtml объявлена в security.js (классические скрипты → глобальная область)
+        escapeHtml: 'readonly',
       },
     },
   },

@@ -3,6 +3,7 @@ const path = require('path');
 const { registerIpcHandlers } = require('./src/main/ipc');
 const updater = require('./src/main/updater');
 const { USER_AGENT: DEFAULT_CHROME_UA, SEC_CH_UA } = require('./src/shared/constants');
+const { isAllowedImageTarget } = require('./src/shared/cfimg-target');
 
 // Регистрируем кастомный протокол для проксирования изображений через persist-сессии Cloudflare
 protocol.registerSchemesAsPrivileged([
@@ -117,7 +118,7 @@ app.whenReady().then(() => {
     try {
       const parsed = new URL(request.url);
       const targetUrl = parsed.searchParams.get('url');
-      if (!targetUrl) return new Response('', { status: 400 });
+      if (!targetUrl || !isAllowedImageTarget(targetUrl)) return new Response('', { status: 400 });
 
       const isDoramy = targetUrl.includes('doramy.club');
       const partition = isDoramy ? 'persist:doramyclub' : 'persist:kinogo';

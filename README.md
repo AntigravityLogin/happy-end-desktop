@@ -228,6 +228,13 @@ happy-end-desktop/
 
 ## 📜 История изменений (Changelog)
 
+### Версия 1.12.0 (10.12.2026 — XSS-экранирование данных источников и allowlist для cfimg://)
+- **XSS в рендерере:** все данные, приходящие с внешних сайтов (title, description, name, role, статус, countryYear, episodeTitle, message об ошибке API), экранируются через новый `escapeHtml` ([`src/renderer/js/security.js`](src/renderer/js/security.js), подключается в `index.html` первым). Экранирование добавлено в карточки каталога/истории/поиска (`src/renderer/js/components.js`), блоки «В главных ролях», модальное окно актёра, карточки фильмографии актёра, подпись описания дорамы и `getActorFallbackSvg`. Для `img src`/`alt` построение заменено на DOM-операции (`createElement`/`textContent`), чтобы атрибуты не подставлялись из внешних данных.
+- **Allowlist целей `cfimg://`:** добавлен модуль [`src/shared/cfimg-target.js`](src/shared/cfimg-target.js) с функцией `isAllowedImageTarget`; главный процесс (`main.js`) теперь отклоняет URL с хостами вне allowlist (`doramy.club` / `kinogo.ec` и их субдомены) с кодом 400.
+- **CSP ужесточен:** `default-src` перестал разрешать `'unsafe-inline'` (теперь вынесен в отдельный `style-src 'self' 'unsafe-inline'`, нужный для атрибутов `style`); `script-src 'unsafe-inline'` сохранён, пока в HTML есть inline-обработчики.
+- **Тесты:** добавлен [`test/security.test.js`](test/security.test.js) — проверка `escapeHtml` и allowlist целей `cfimg://`.
+- **Lint:** `escapeHtml` добавлен в глобалы ESLint для файлов рендерера (`eslint.config.js`).
+
 ### Версия 1.11.16 (10.12.2026 — Обновление зависимостей P0: Electron 45, electron-builder 26, отказ от node-fetch, автообновление)
 - **Обновления мажорных версий:** Electron `33.4.11 → 45.7.0`, electron-builder `25.1.8 → 26.18.0`, cheerio `1.0 → 1.2.0`, hls.js зафиксирован на `1.7.5` (раньше `package.json` обещал `^1.5.17`, а локально стоял `1.7.3`). `npm outdated` чист, прод-аудит (`npm audit --omit=dev`) — 0 уязвимостей: транзитивная цепочка cheerio закрыта обновлением undici до `7.30.5` и `overrides` для `css-what` `^8.1.0` (фикс DoS-уязвимостей GHSA-4x64-245j-54h4 / GHSA-2xp8-p559-r942 / GHSA-9j36-46c5-8qff; парсеры провайдеров проверены на реальной странице и фикстурах). Оставшиеся предупреждения аудита — только dev-цепочка electron-builder (не попадает в приложение).
 - **Удалён `node-fetch@2` (EOL):** все провайдеры, `extractor.js` и MP4-прокси переведены на глобальный `fetch` (Node 22+/Electron). Учтено отличие API: `res.body.destroy()` заменён на `body.cancel()`, коды сетевых ошибок теперь также читаются из `error.cause.code`.

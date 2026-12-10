@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob: cfimg:; media-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; font-src 'self' https: data:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https:; img-src 'self' https: data: blob: cfimg:; media-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' https: data:;">
   <title>HappyEnd Desktop</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -276,6 +276,7 @@
   </div>
 
   <!-- Application Modules -->
+  <script src="src/renderer/js/security.js"></script>
   <script src="src/renderer/js/storage.js"></script>
   <script src="src/renderer/js/components.js"></script>
   <script src="src/renderer/js/player.js"></script>
