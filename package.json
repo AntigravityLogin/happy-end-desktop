@@ -74,6 +74,7 @@
     },
     "win": {
       "icon": "assets/icon.png",
+      "artifactName": "HappyEnd-Setup-${version}.exe",
       "target": [
         "nsis"
       ]
