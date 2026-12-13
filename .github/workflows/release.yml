@@ -15,6 +15,11 @@ jobs:
 
     strategy:
       fail-fast: false
+      # electron-builder --publish always создаёт релиз по тегу, если его ещё нет:
+      # параллельные job'ы macOS/Windows гоняются и в v1.12.1 создали ДВА релиза
+      # с одним тегом, размазав ассеты между ними (апдейтер смотрит только latest).
+      # Серийный запуск: второй job находит уже созданный релиз и дополняет его.
+      max-parallel: 1
       matrix:
         os: [macos-latest, windows-latest]
 
