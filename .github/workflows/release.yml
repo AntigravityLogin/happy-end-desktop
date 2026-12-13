@@ -49,6 +49,34 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Подпись macOS: релизы подписываются стабильным самоподписанным сертификатом
+      # (MAC_CSC_LINK — base64 .p12, MAC_CSC_KEY_PASSWORD). Без него ShipIt/Squirrel
+      # отвергает обновление («CodeResources отсутствуют...»), а ad-hoc подпись
+      # не работает в принципе (DR привязан к хешу конкретной сборки). Самоподписанный
+      # серт недоверенный: electron-builder пропускает подписание, пока идентичность
+      # не значится valid, поэтому сначала добавляем серт в trust settings раннера
+      # (без sudo — в пользовательский домен; find-identity -v после этого считает
+      # идентичность валидной и во временном keychain билдера).
+      - name: Доверять сертификату подписи (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          REPO_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          REPO_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REPO_MAC_CSC_LINK:-}" ]; then
+            echo "MAC_CSC_LINK не задан — шаг доверия сертификату пропущен"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf %s "$REPO_MAC_CSC_LINK" | base64 -D > "$RUNNER_TEMP/signing/release.p12"
+          openssl pkcs12 -in "$RUNNER_TEMP/signing/release.p12" \
+            -passin "pass:$REPO_MAC_CSC_KEY_PASSWORD" -nokeys -clcerts \
+            -out "$RUNNER_TEMP/signing/cert.pem"
+          security add-trusted-cert -r trustRoot -p codeSign "$RUNNER_TEMP/signing/cert.pem"
+          echo "OK: сертификат подписи добавлен в trust settings"
+
       # Собираем и публикуем напрямую через electron-builder: он сам создаст релиз
       # для тега и загрузит артефакты вместе с latest-mac.yml / latest.yml и блокмапами.
       # Для macOS в latest-mac.yml обязан быть .zip (с .dmg обновляться нельзя),
@@ -58,8 +86,11 @@ jobs:
       # в «настоящие» переменные electron-builder ТОЛЬКО если они непустые. Если просто
       # задать env: CSC_LINK: ${{ secrets... }} без секрета, GitHub подставит пустую
       # строку, и electron-builder попытается открыть её как файл сертификата (падение
-      # "... not a file"). Без экспортов сборка остаётся unsigned, как раньше.
-      # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 или URL сертификата Developer ID Application (.p12),
+      # "... not a file"). Если MAC_CSC_LINK пуст, сборка получится неподписанной —
+      # шаг «Проверка артефактов» после публикации это поймает по codesign и уронит
+      # workflow (релиз при этом уже будет опубликован — его придётся удалять руками).
+      # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 .p12 самоподписанного сертификата
+      #        (стабильный серт на все релизы, см. README), либо Developer ID Application (.p12),
       #        APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID — для нотаризации (scripts/notarize.js).
       # Windows: WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD — сертификат Authenticode (.pfx).
       - name: Build and publish to GitHub Releases
@@ -96,7 +127,13 @@ jobs:
             ls dist/*.zip >/dev/null
             grep -q "^version: $PKG_VERSION" dist/latest-mac.yml
             grep -Eq 'url: .*\.zip$' dist/latest-mac.yml
-            echo "OK: latest-mac.yml указывает на .zip версии $PKG_VERSION"
+            # Бандл обязан быть НАСТОЯЩЕ подписан (CodeResources + валидная печать):
+            # без этого ShipIt отвергает обновление у пользователей. Если секреты
+            # подписи потеряны — падаем здесь, а не публикуем молча битый релиз.
+            APP_BUNDLE=$(echo dist/*/HappyEnd.app)
+            test -f "$APP_BUNDLE/Contents/_CodeSignature/CodeResources"
+            codesign --verify --deep --strict "$APP_BUNDLE"
+            echo "OK: latest-mac.yml указывает на .zip версии $PKG_VERSION, подпись бандла валидна"
           else
             grep -q "^version: $PKG_VERSION" dist/latest.yml
             grep -Eq 'url: .*\.exe$' dist/latest.yml

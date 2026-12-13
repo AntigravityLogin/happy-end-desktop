@@ -1,6 +1,6 @@
 {
   "name": "happy-end-desktop",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "description": "All your favorite series and movies in one place without ads and subscriptions",
   "main": "main.js",
   "author": "HappyEnd Contributors",
@@ -60,6 +60,7 @@
     "mac": {
       "icon": "assets/icon.png",
       "category": "public.app-category.entertainment",
+      "hardenedRuntime": false,
       "target": [
         "dmg",
         "zip",

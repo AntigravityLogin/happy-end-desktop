@@ -1,10 +1,11 @@
 // afterSign-хук electron-builder: нотаризация macOS-сборки через @electron/notarize.
 // Нотаризация выполняется ТОЛЬКО если заданы все креды Apple в окружении:
 //   APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
-// Если кредов нет (текущий бесплатный / unsigned-конвейер) — хук аккуратно пропускается,
-// сборка остаётся unsigned (пользователю нужен `xattr -cr`, см. README), но CI не падает.
-// Как включить подпись+нотаризацию на постоянку: добавить секреты в GitHub Actions
-// (см. .github/workflows/release.yml: MAC_CSC_LINK/MAC_CSC_KEY_PASSWORD + APPLE_*).
+// Если кредов нет — хук аккуратно пропускается: сборка подписана стабильным
+// самоподписанным сертификатом (MAC_CSC_*), но не нотаризована (Gatekeeper при
+// первом запуске из браузера попросит `xattr -cr`, см. README), CI не падает.
+// Как включить нотаризацию: добавить APPLE_* в GitHub Actions
+// (см. .github/workflows/release.yml).
 
 const path = require('path');
 
@@ -15,7 +16,9 @@ module.exports = async function notarizeMacBuild(context) {
 
   const { APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID } = process.env;
   if (!APPLE_ID || !APPLE_PASSWORD || !APPLE_TEAM_ID) {
-    console.log('[notarize] APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID не заданы — нотаризация пропущена (unsigned-сборка).');
+    console.log(
+      '[notarize] APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID не заданы — нотаризация пропущена (сборка подписана самоподписанным сертификатом, без нотаризации).',
+    );
     return;
   }
 
