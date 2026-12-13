@@ -28,16 +28,31 @@ jobs:
           node-version: 22
           cache: 'npm'
 
+      # electron-updater сравнивает версии из latest*.yml с версией приложения,
+      # поэтому тег обязан совпадать с версией в package.json — иначе обновление не найдётся
+      - name: Проверка соответствия тега и версии в package.json
+        shell: bash
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Тег $GITHUB_REF_NAME не совпадает с версией $PKG_VERSION в package.json"
+            exit 1
+          fi
+          echo "Версия релиза: $PKG_VERSION"
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile and Release
-        uses: samuelmeuli/action-electron-builder@v1
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          release: true
-          max_attempts: 3
+      # Собираем и публикуем напрямую через electron-builder: он сам создаст релиз
+      # для тега и загрузит артефакты вместе с latest-mac.yml / latest.yml и блокмапами.
+      # Для macOS в latest-mac.yml обязан быть .zip (с .dmg обновляться нельзя),
+      # для Windows в latest.yml — .exe установщика NSIS.
+      - name: Build and publish to GitHub Releases
+        run: npm run build -- --publish always
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Подпись и нотаризация — только если секреты действительно заданы в репозитории.
           # Пустые строки electron-builder воспринимает как «не заданы», и сборка остаётся unsigned (как раньше).
           # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 или URL сертификата Developer ID Application (.p12),
@@ -50,3 +65,22 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      # Страховка от «тихого» сломанного автообновления: проверяем, что именно
+      # попало в dist и на что ссылаются latest*.yml, прежде чем считать релиз успешным
+      - name: Проверка артефактов автообновления
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          ls -lh dist
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            ls dist/*.zip >/dev/null
+            grep -q "^version: $PKG_VERSION" dist/latest-mac.yml
+            grep -Eq 'url: .*\.zip$' dist/latest-mac.yml
+            echo "OK: latest-mac.yml указывает на .zip версии $PKG_VERSION"
+          else
+            grep -q "^version: $PKG_VERSION" dist/latest.yml
+            grep -Eq 'url: .*\.exe$' dist/latest.yml
+            echo "OK: latest.yml указывает на .exe версии $PKG_VERSION"
+          fi

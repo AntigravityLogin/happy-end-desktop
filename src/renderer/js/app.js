@@ -948,8 +948,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   initUpdater();
 });
 
+let lastUpdateStatus = null;
+let dismissedUpdateVersion = null;
+
 function renderUpdateStatus(status) {
   if (!status) return;
+  lastUpdateStatus = status;
   const textEl = document.getElementById('update-status-text');
   const installBtn = document.getElementById('install-update-btn');
   const banner = document.getElementById('update-banner');
@@ -961,18 +965,22 @@ function renderUpdateStatus(status) {
     'not-available': 'У вас последняя версия',
     downloading: `Скачивание обновления… ${status.percent ?? 0}%`,
     downloaded: `Версия ${status.version || ''} готова к установке`,
+    'dev-available': `На GitHub доступна версия ${status.version || ''} (у вас ${status.currentVersion || ''}). В собранной программе она установится автоматически`,
+    'dev-latest': 'У вас последняя версия',
     error: `Ошибка проверки обновлений${status.error ? `: ${status.error}` : ''}`,
   };
   if (textEl) textEl.textContent = messages[status.status] || status.status;
   const isDownloaded = status.status === 'downloaded';
   if (installBtn) installBtn.style.display = isDownloaded ? '' : 'none';
-  if (banner && isDownloaded) {
-    banner.style.display = 'flex';
-    if (bannerText) bannerText.textContent = messages.downloaded;
+  if (banner) {
+    const showBanner = isDownloaded && status.version !== dismissedUpdateVersion;
+    banner.style.display = showBanner ? 'flex' : 'none';
+    if (showBanner && bannerText) bannerText.textContent = messages.downloaded;
   }
 }
 
 function dismissUpdateBanner() {
+  dismissedUpdateVersion = (lastUpdateStatus && lastUpdateStatus.version) || null;
   const banner = document.getElementById('update-banner');
   if (banner) banner.style.display = 'none';
 }
