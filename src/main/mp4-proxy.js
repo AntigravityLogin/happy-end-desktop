@@ -154,7 +154,10 @@ class Mp4ProxyServer {
       controllers: new Set(),
       queue: [],
       activeCount: 0,
-      completedChunks: 0,
+      // Уникальные чанки, реально лежащие в кэше. Счётчик попыток сюда не входит:
+      // раньше completedChunks инкрементился и при окончательной неудаче чанка,
+      // из-за чего прогресс показывал 100% при дырах в кэше.
+      completedSet: new Set(),
       aborted: false,
     };
 
@@ -188,7 +191,7 @@ class Mp4ProxyServer {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
     return {
-      completed: session.completedChunks,
+      completed: session.completedSet.size,
       total: session.totalChunks,
       aborted: session.aborted,
     };
@@ -216,41 +219,55 @@ class Mp4ProxyServer {
     this.pumpQueue(session);
   }
 
-  ensureChunk(session, chunkIndex) {
+  async ensureChunk(session, chunkIndex) {
     if (session.aborted) {
-      return Promise.reject(new Error('Session aborted'));
-    }
-    if (session.chunks.has(chunkIndex)) {
-      return Promise.resolve(session.chunks.get(chunkIndex));
-    }
-    if (session.inFlight.has(chunkIndex)) {
-      return session.inFlight.get(chunkIndex);
+      throw new Error('Session aborted');
     }
 
-    // Если нужного чанка нет в кэше — ставим его в начало очереди с высоким приоритетом
-    const existingPos = session.queue.indexOf(chunkIndex);
-    if (existingPos > 0) {
-      session.queue.splice(existingPos, 1);
-      session.queue.unshift(chunkIndex);
-    } else if (existingPos === -1) {
-      session.queue.unshift(chunkIndex);
-    }
+    let failedRounds = 0;
+    while (!session.aborted) {
+      const cached = session.chunks.get(chunkIndex);
+      if (cached) return cached;
 
-    const promise = new Promise((resolve, reject) => {
-      const waitKey = chunkIndex;
-      const check = () => {
-        if (session.aborted) return reject(new Error('Session aborted'));
-        if (session.chunks.has(waitKey)) return resolve(session.chunks.get(waitKey));
-        if (session.inFlight.has(waitKey)) {
-          return session.inFlight.get(waitKey).then(resolve).catch(reject);
+      const flight = session.inFlight.get(chunkIndex);
+      if (flight) {
+        try {
+          await flight;
+        } catch (e) {}
+        if (session.chunks.has(chunkIndex)) return session.chunks.get(chunkIndex);
+        // Флайт завершился без чанка в кэше: либо попытка ещё в очереди на ретрай
+        // (цикл дождётся следующего флайта), либо pump сдался после всех ретраев.
+        // Раньше в этом месте промис резолвился в null и handleHttpRequest рвал
+        // ответ браузеру на середине диапазона — плеер зависал, хотя «кэш 100%».
+        if (!session.queue.includes(chunkIndex) && !session.inFlight.has(chunkIndex)) {
+          failedRounds++;
+          if (failedRounds > 3) {
+            throw new Error(`Chunk ${chunkIndex} failed after retries`);
+          }
+          session.retries.delete(chunkIndex);
+          session.queue.unshift(chunkIndex);
+          this.pumpQueue(session);
         }
-        setTimeout(check, 20);
-      };
-      this.pumpQueue(session);
-      check();
-    });
+        continue;
+      }
 
-    return promise;
+      // Чанка нет в кэше и он не качается: ставим в начало очереди с высоким приоритетом
+      // (перемотка в конец файла не должна ждать, пока докачаются все предыдущие чанки).
+      const existingPos = session.queue.indexOf(chunkIndex);
+      if (existingPos > 0) {
+        session.queue.splice(existingPos, 1);
+        session.queue.unshift(chunkIndex);
+      } else if (existingPos === -1) {
+        session.queue.unshift(chunkIndex);
+      }
+      this.pumpQueue(session);
+      if (session.aborted) break;
+      if (session.inFlight.has(chunkIndex)) continue;
+      // Все воркеры заняты фоновой докачкой — чанк уже первый в очереди, подождём тик.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    throw new Error('Session aborted');
   }
 
   pumpQueue(session) {
@@ -287,11 +304,8 @@ class Mp4ProxyServer {
               const oldestKey = session.chunks.keys().next().value;
               if (oldestKey !== undefined) session.chunks.delete(oldestKey);
             }
-            const isNew = !session.chunks.has(chunkIndex);
             session.chunks.set(chunkIndex, buf);
-            if (isNew) {
-              session.completedChunks++;
-            }
+            session.completedSet.add(chunkIndex);
           }
           return buf;
         })
@@ -302,7 +316,10 @@ class Mp4ProxyServer {
             if (attempts <= MAX_RETRIES) {
               session.queue.push(chunkIndex);
             } else {
-              session.completedChunks++;
+              // Не засчитываем чанк как скачанный (прогресс 100% при дыре в кэше — ложь).
+              // Сбрасываем счётчик попыток, чтобы ensureChunk при последующем запросе
+              // этого чанка мог докачать его свежим кругом.
+              session.retries.delete(chunkIndex);
               throw err;
             }
           }
@@ -316,6 +333,10 @@ class Mp4ProxyServer {
           this.pumpQueue(session);
         });
 
+      // Фоновая докачка может упасть, когда чанк никто не ждёт: без обработчика
+      // отклонённый промис превращается в unhandledRejection в главном процессе.
+      // Ожидающие ensureChunk всё равно получат rejection через await исходного промиса.
+      promise.catch(() => {});
       session.inFlight.set(chunkIndex, promise);
     }
   }
@@ -384,6 +405,7 @@ class Mp4ProxyServer {
     const lastChunk = Math.floor(end / CHUNK_SIZE);
     this.scheduleLookahead(session, firstChunk);
 
+    let streamError = null;
     for (let idx = firstChunk; idx <= lastChunk; idx++) {
       if (clientClosed || session.aborted || res.destroyed || res.writableEnded) break;
 
@@ -391,6 +413,7 @@ class Mp4ProxyServer {
       try {
         chunkBuf = await this.ensureChunk(session, idx);
       } catch (e) {
+        streamError = e;
         break;
       }
       if (!chunkBuf || clientClosed || session.aborted || res.destroyed || res.writableEnded) break;
@@ -422,7 +445,12 @@ class Mp4ProxyServer {
       }
     }
 
-    if (!res.writableEnded) {
+    if (streamError && !res.destroyed && !res.writableEnded) {
+      // Не закрываем ответ «успешно», а обрываем сокет: короткий ответ при обещанном
+      // Content-Length браузер воспринимает как EOF, а обрыв — как сетевую ошибку
+      // с повторным Range-запросом (после которого ensureChunk докачает чанк).
+      res.destroy(streamError);
+    } else if (!res.writableEnded && !res.destroyed) {
       res.end();
     }
   }

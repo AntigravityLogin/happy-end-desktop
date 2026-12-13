@@ -69,19 +69,42 @@ class ParallelHlsFragmentLoader {
     state.onProgress = onProgress || null;
   }
 
+  static recountCompleted(state) {
+    // Прогресс считаем по факту наличия сегментов текущего плейлиста в кэше,
+    // а не по числу попыток загрузки: иначе бейдж показывает 100% при пустом кэше.
+    state.completedSegments = state.playlistUrls.filter((u) => state.cache.has(u)).length;
+    return state.completedSegments;
+  }
+
+  static notifyProgress(state) {
+    if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
+      state.onProgress(ParallelHlsFragmentLoader.recountCompleted(state), state.totalSegments);
+    }
+  }
+
   static setPlaylistFragments(hlsInstance, fragments) {
     const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
     state.aborted = false;
     const urls = Array.from(new Set((fragments || []).map((f) => f && f.url).filter(Boolean)));
     state.playlistUrls = urls;
     state.totalSegments = urls.length;
+    state.playlistInitialized = urls.length > 0;
 
-    // Запускаем полную постановку в очередь только один раз на плейлист (или добираем недостающие)
-    if (state.fullSeriesMode && urls.length > 0 && !state.playlistInitialized) {
-      state.playlistInitialized = true;
-      state.completedSegments = 0;
-      state.queue = urls.filter((u) => !state.cache.has(u) && !state.inFlight.has(u) && !state.delivered.has(u));
+    if (state.fullSeriesMode && urls.length > 0) {
+      // Докачиваем отсутствующие сегменты именно этого плейлиста. Работает не только
+      // на первой загрузке: при ABR-переключении качества LEVEL_LOADED приходит с
+      // другими URL — раньше playlistInitialized навсегда блокировал их предзагрузку,
+      // и плеер качал каждый сегмент одиночным запросом из источника.
+      const queued = new Set(state.queue);
+      for (const u of urls) {
+        if (!state.cache.has(u) && !state.inFlight.has(u) && !queued.has(u)) {
+          state.queue.push(u);
+          queued.add(u);
+        }
+      }
       ParallelHlsFragmentLoader.pumpQueue(state);
+      // Пересчёт по текущему плейлисту (например, возврат на уже закэшированное качество)
+      ParallelHlsFragmentLoader.notifyProgress(state);
     }
   }
 
@@ -111,7 +134,9 @@ class ParallelHlsFragmentLoader {
   static pumpQueue(state) {
     while (!state.aborted && state.activeCount < state.maxConcurrency && state.queue.length > 0) {
       const url = state.queue.shift();
-      if (!url || state.cache.has(url) || state.inFlight.has(url) || state.delivered.has(url)) continue;
+      // delivered не является чёрным списком: сегмент могли выселить из кэша
+      // (потоковый режим / переполнение), и при перемотке его нужно докачать снова.
+      if (!url || state.cache.has(url) || state.inFlight.has(url)) continue;
 
       state.activeCount++;
       const tRequest = performance.now();
@@ -139,14 +164,8 @@ class ParallelHlsFragmentLoader {
               const oldestKey = state.cache.keys().next().value;
               if (oldestKey) state.cache.delete(oldestKey);
             }
-            const isNew = !state.cache.has(url);
             state.cache.set(url, entry);
-            if (isNew) {
-              state.completedSegments++;
-              if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
-                state.onProgress(state.completedSegments, state.totalSegments);
-              }
-            }
+            ParallelHlsFragmentLoader.notifyProgress(state);
           }
           return entry;
         })
@@ -158,11 +177,11 @@ class ParallelHlsFragmentLoader {
             if (attempts <= 3) {
               state.queue.push(url);
             } else {
-              // После 3 неудач считаем сегмент завершённым, чтобы счётчик не зависал вечно
-              state.completedSegments++;
-              if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
-                state.onProgress(state.completedSegments, state.totalSegments);
-              }
+              // Не засчитываем сегмент как скачанный: иначе бейдж покажет 100% при дыре в кэше,
+              // а при фактическом запросе сегмент всё равно пойдёт в источник. Сбрасываем
+              // счётчик попыток, чтобы последующая перемотка на этот сегмент могла докачать его снова.
+              state.retries.delete(url);
+              ParallelHlsFragmentLoader.notifyProgress(state);
             }
           }
           return null;
@@ -190,15 +209,32 @@ class ParallelHlsFragmentLoader {
     }
 
     const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
+    // Свежий запрос Hls.js: сбрасываем флаг отмены прошлой загрузки этого инстанса
+    if (this.stats) this.stats.aborted = false;
     // Запускаем параллельную предзагрузку следующих сегментов
     ParallelHlsFragmentLoader.schedulePrefetch(hlsInstance, url);
 
+    const fallback = () => this.innerLoader.load(context, config, callbacks);
+
     const deliverEntry = (entry) => {
       if (!entry || !entry.data) {
-        return this.innerLoader.load(context, config, callbacks);
+        return fallback();
       }
-      // Удаляем из кэша после выдачи (Hls.js уже поместит его в SourceBuffer)
-      state.cache.delete(url);
+      if (state.fullSeriesMode) {
+        // В режиме полной предзагрузки НЕ удаляем сегмент после выдачи: надпись «Кэш: 100%»
+        // должна означать, что сегменты реально доступны для перемотки. Удаление приводило
+        // к тому, что перемотка назад всегда уходила в одиночный innerLoader (в источник),
+        // даже при «100% скачано»: SourceBuffer Hls.js сегмент уже мог выселить/флашить.
+        // Переставляем в конец Map для LRU-вытеснения при переполнении maxCacheEntries.
+        if (state.cache.has(url)) {
+          state.cache.delete(url);
+          state.cache.set(url, entry);
+        }
+      } else {
+        // Потоковый режим: памяти мало (окно предзагрузки), сегмент после выдачи
+        // остаётся только в SourceBuffer; при повторном запросе докачается нашим же pump-ом ниже.
+        state.cache.delete(url);
+      }
       state.delivered.add(url);
 
       const stats = this.stats;
@@ -215,25 +251,64 @@ class ParallelHlsFragmentLoader {
       }
     };
 
-    // 1. Сегмент уже предзагружен в кэше
-    if (state.cache.has(url)) {
-      const entry = state.cache.get(url);
-      // Отдаём асинхронно на следующем микротаске, как ожидает Hls.js
-      Promise.resolve().then(() => deliverEntry(entry));
-      return;
-    }
+    // Единый путь для всех случаев: сначала кэш, потом ожидание in-flight/приоритетная
+    // докачка через параллельный pump, и только в крайнем случае — стандартный загрузчик.
+    // Hls.js ожидает асинхронный колбэк, поэтому работаем в IIFE-промисе.
+    (async () => {
+      // Hls.js ожидает асинхронный колбэк даже при попадании в кэш
+      await Promise.resolve();
+      // Сегмент текущего плейлиста запросили — загрузчик жив, снимаем отмену
+      // (например, после resetCache при смене качества до нового LEVEL_LOADED)
+      if (state.playlistUrls.includes(url)) state.aborted = false;
+      let failedRounds = 0;
+      while (!state.aborted && !this.stats.aborted) {
+        // 1. Сегмент уже в кэше (в т.ч. перемотка назад на ранее отданный в fullSeries-режиме)
+        const cached = state.cache.get(url);
+        if (cached) {
+          deliverEntry(cached);
+          return;
+        }
 
-    // 2. Сегмент прямо сейчас качается в одном из параллельных потоков
-    if (state.inFlight.has(url)) {
-      state.inFlight.get(url).then((entry) => {
-        if (this.stats.aborted) return;
-        deliverEntry(entry);
-      });
-      return;
-    }
+        // 2. Сегмент качается в параллельном потоке — ждём только этот флайт
+        const flight = state.inFlight.get(url);
+        if (flight) {
+          try {
+            await flight;
+          } catch (e) {}
+          if (state.cache.has(url)) continue;
+          // Флайт завершился без кэша (сбой попытки, сегмент могли вернуть в очередь).
+          // Если pump сдался после всех ретраев — пробуем ограниченно ещё круг, иначе fallback.
+          if (!state.queue.includes(url) && !state.inFlight.has(url)) {
+            failedRounds++;
+            if (failedRounds >= 2) {
+              fallback();
+              return;
+            }
+            state.retries.delete(url);
+            state.queue.unshift(url);
+            ParallelHlsFragmentLoader.pumpQueue(state);
+          }
+          continue;
+        }
 
-    // 3. Fallback на стандартный загрузчик Hls.js (например, первый сегмент или при перемотке)
-    return this.innerLoader.load(context, config, callbacks);
+        // 3. Сегмент из текущего плейлиста, но отсутствует: ставим в начало очереди
+        // и качаем параллельным pump-ом (перемотка), а не одиночным XHR из источника.
+        if (state.playlistUrls.includes(url)) {
+          if (!state.queue.includes(url)) state.queue.unshift(url);
+          ParallelHlsFragmentLoader.pumpQueue(state);
+          if (state.aborted || this.stats.aborted) return;
+          if (state.inFlight.has(url)) continue;
+          // Все воркеры заняты фоновой докачкой — сегмент уже первый в очереди, подождём тик.
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          continue;
+        }
+
+        // 4. Не сегмент основного плейлиста (аудио/субтитры/первый сегмент до LEVEL_LOADED и т.п.)
+        fallback();
+        return;
+      }
+    })();
+    return undefined;
   }
 
   abort() {
@@ -771,3 +846,4 @@ class DoramaPlayer {
 }
 
 window.DoramaPlayer = DoramaPlayer;
+window.ParallelHlsFragmentLoader = ParallelHlsFragmentLoader;
