@@ -55,10 +55,13 @@ jobs:
       # не работает в принципе (DR привязан к хешу конкретной сборки). Самоподписанный
       # серт недоверенный: electron-builder пропускает подписание, пока идентичность
       # не значится valid, поэтому сначала добавляем серт в trust settings раннера
-      # (без sudo — в пользовательский домен; find-identity -v после этого считает
-      # идентичность валидной и во временном keychain билдера).
+      # (find-identity -v после этого считает идентичность валидной и во временном
+      # keychain билдера). Только через sudo в admin-домен (-d): без sudo
+      # `security add-trusted-cert` на раннере упирается в prompt авторизации
+      # и висит часами (v1.12.3 attempt 1). На GitHub macOS-раннерах sudo без пароля.
       - name: Доверять сертификату подписи (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 5
         shell: bash
         env:
           REPO_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
@@ -74,7 +77,7 @@ jobs:
           openssl pkcs12 -legacy -in "$RUNNER_TEMP/signing/release.p12" \
             -passin "pass:$REPO_MAC_CSC_KEY_PASSWORD" -nokeys -clcerts \
             -out "$RUNNER_TEMP/signing/cert.pem"
-          security add-trusted-cert -r trustRoot -p codeSign "$RUNNER_TEMP/signing/cert.pem"
+          sudo -n security add-trusted-cert -d -r trustRoot -p codeSign "$RUNNER_TEMP/signing/cert.pem"
           echo "OK: сертификат подписи добавлен в trust settings"
 
       # Собираем БЕЗ публикации (--publish never): артефакты уедут в job publish,
