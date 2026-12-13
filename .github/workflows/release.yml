@@ -48,23 +48,36 @@ jobs:
       # для тега и загрузит артефакты вместе с latest-mac.yml / latest.yml и блокмапами.
       # Для macOS в latest-mac.yml обязан быть .zip (с .dmg обновляться нельзя),
       # для Windows в latest.yml — .exe установщика NSIS.
+      #
+      # Подпись и нотаризация: секреты пробрасываем под именами REPO_* и экспортируем
+      # в «настоящие» переменные electron-builder ТОЛЬКО если они непустые. Если просто
+      # задать env: CSC_LINK: ${{ secrets... }} без секрета, GitHub подставит пустую
+      # строку, и electron-builder попытается открыть её как файл сертификата (падение
+      # "... not a file"). Без экспортов сборка остаётся unsigned, как раньше.
+      # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 или URL сертификата Developer ID Application (.p12),
+      #        APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID — для нотаризации (scripts/notarize.js).
+      # Windows: WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD — сертификат Authenticode (.pfx).
       - name: Build and publish to GitHub Releases
-        run: npm run build -- --publish always
+        shell: bash
+        run: |
+          if [ -n "${REPO_MAC_CSC_LINK:-}" ]; then export CSC_LINK="$REPO_MAC_CSC_LINK"; fi
+          if [ -n "${REPO_MAC_CSC_KEY_PASSWORD:-}" ]; then export CSC_KEY_PASSWORD="$REPO_MAC_CSC_KEY_PASSWORD"; fi
+          if [ -n "${REPO_APPLE_ID:-}" ]; then export APPLE_ID="$REPO_APPLE_ID"; fi
+          if [ -n "${REPO_APPLE_PASSWORD:-}" ]; then export APPLE_PASSWORD="$REPO_APPLE_PASSWORD"; fi
+          if [ -n "${REPO_APPLE_TEAM_ID:-}" ]; then export APPLE_TEAM_ID="$REPO_APPLE_TEAM_ID"; fi
+          if [ -n "${REPO_WIN_CSC_LINK:-}" ]; then export WIN_CSC_LINK="$REPO_WIN_CSC_LINK"; fi
+          if [ -n "${REPO_WIN_CSC_KEY_PASSWORD:-}" ]; then export WIN_CSC_KEY_PASSWORD="$REPO_WIN_CSC_KEY_PASSWORD"; fi
+          npm run build -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Подпись и нотаризация — только если секреты действительно заданы в репозитории.
-          # Пустые строки electron-builder воспринимает как «не заданы», и сборка остаётся unsigned (как раньше).
-          # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 или URL сертификата Developer ID Application (.p12),
-          #        APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID — для нотаризации (scripts/notarize.js).
-          # Windows: WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD — сертификат Authenticode (.pfx).
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          REPO_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          REPO_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          REPO_APPLE_ID: ${{ secrets.APPLE_ID }}
+          REPO_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          REPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          REPO_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          REPO_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
       # Страховка от «тихого» сломанного автообновления: проверяем, что именно
       # попало в dist и на что ссылаются latest*.yml, прежде чем считать релиз успешным
