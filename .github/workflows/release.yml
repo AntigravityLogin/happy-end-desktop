@@ -15,11 +15,11 @@ jobs:
 
     strategy:
       fail-fast: false
-      # electron-builder --publish always создаёт релиз по тегу, если его ещё нет:
-      # параллельные job'ы macOS/Windows гоняются и в v1.12.1 создали ДВА релиза
-      # с одним тегом, размазав ассеты между ними (апдейтер смотрит только latest).
-      # Серийный запуск: второй job находит уже созданный релиз и дополняет его.
-      max-parallel: 1
+      # Публикацию релиза electron-builder НЕ делает (см. job publish ниже):
+      # его GitHub publisher параллельными тасками сам создаёт релиз по тегу,
+      # и гонки между job'ами, и внутри одного job'а рождали ДВА релиза на тег
+      # с размазанными ассетами (v1.12.1, v1.12.2). Job'ы только собирают
+      # (--publish never) и кладут dist в артефакты, релиз создаёт один job.
       matrix:
         os: [macos-latest, windows-latest]
 
@@ -71,29 +71,28 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/signing"
           printf %s "$REPO_MAC_CSC_LINK" | base64 -D > "$RUNNER_TEMP/signing/release.p12"
-          openssl pkcs12 -in "$RUNNER_TEMP/signing/release.p12" \
+          openssl pkcs12 -legacy -in "$RUNNER_TEMP/signing/release.p12" \
             -passin "pass:$REPO_MAC_CSC_KEY_PASSWORD" -nokeys -clcerts \
             -out "$RUNNER_TEMP/signing/cert.pem"
           security add-trusted-cert -r trustRoot -p codeSign "$RUNNER_TEMP/signing/cert.pem"
           echo "OK: сертификат подписи добавлен в trust settings"
 
-      # Собираем и публикуем напрямую через electron-builder: он сам создаст релиз
-      # для тега и загрузит артефакты вместе с latest-mac.yml / latest.yml и блокмапами.
-      # Для macOS в latest-mac.yml обязан быть .zip (с .dmg обновляться нельзя),
-      # для Windows в latest.yml — .exe установщика NSIS.
+      # Собираем БЕЗ публикации (--publish never): артефакты уедут в job publish,
+      # который создаст единственный релиз. Для macOS в latest-mac.yml обязан быть
+      # .zip (с .dmg обновляться нельзя), для Windows в latest.yml — .exe NSIS.
       #
       # Подпись и нотаризация: секреты пробрасываем под именами REPO_* и экспортируем
       # в «настоящие» переменные electron-builder ТОЛЬКО если они непустые. Если просто
       # задать env: CSC_LINK: ${{ secrets... }} без секрета, GitHub подставит пустую
       # строку, и electron-builder попытается открыть её как файл сертификата (падение
       # "... not a file"). Если MAC_CSC_LINK пуст, сборка получится неподписанной —
-      # шаг «Проверка артефактов» после публикации это поймает по codesign и уронит
-      # workflow (релиз при этом уже будет опубликован — его придётся удалять руками).
+      # шаг «Проверка артефактов» ниже это поймает по codesign и уронит job ДО
+      # публикации релиза.
       # macOS: CSC_LINK/CSC_KEY_PASSWORD — base64 .p12 самоподписанного сертификата
       #        (стабильный серт на все релизы, см. README), либо Developer ID Application (.p12),
       #        APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID — для нотаризации (scripts/notarize.js).
       # Windows: WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD — сертификат Authenticode (.pfx).
-      - name: Build and publish to GitHub Releases
+      - name: Build (без публикации)
         shell: bash
         run: |
           if [ -n "${REPO_MAC_CSC_LINK:-}" ]; then export CSC_LINK="$REPO_MAC_CSC_LINK"; fi
@@ -103,10 +102,8 @@ jobs:
           if [ -n "${REPO_APPLE_TEAM_ID:-}" ]; then export APPLE_TEAM_ID="$REPO_APPLE_TEAM_ID"; fi
           if [ -n "${REPO_WIN_CSC_LINK:-}" ]; then export WIN_CSC_LINK="$REPO_WIN_CSC_LINK"; fi
           if [ -n "${REPO_WIN_CSC_KEY_PASSWORD:-}" ]; then export WIN_CSC_KEY_PASSWORD="$REPO_WIN_CSC_KEY_PASSWORD"; fi
-          npm run build -- --publish always
+          npm run build -- --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           REPO_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           REPO_APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -139,3 +136,55 @@ jobs:
             grep -Eq 'url: .*\.exe$' dist/latest.yml
             echo "OK: latest.yml указывает на .exe версии $PKG_VERSION"
           fi
+
+      - name: Сохранить артефакты релиза
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest-mac.yml
+            dist/latest.yml
+          if-no-files-found: error
+
+  # Единственный job, создающий релиз: скачивает артефакты обеих ОС и одним
+  # вызовом gh release create заливает всё в релиз по тегу. Никаких гонок
+  # electron-builder publisher'а — дублей релиза на тег быть не может.
+  publish:
+    name: Publish GitHub Release
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать артефакты сборки
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Создать релиз со всеми артефактами
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(
+            artifacts/release-*/HappyEnd*.zip
+            artifacts/release-*/HappyEnd*.dmg
+            artifacts/release-*/HappyEnd*.exe
+            artifacts/release-*/*.blockmap
+            artifacts/release-*/latest-mac.yml
+            artifacts/release-*/latest.yml
+          )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::Артефакты релиза не найдены"
+            exit 1
+          fi
+          printf 'Релиз %s: %s\n' "$GITHUB_REF_NAME" "${files[*]##*/}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
