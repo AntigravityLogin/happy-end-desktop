@@ -97,6 +97,31 @@ test('после 100% перемотка назад/в середину отда
   assert.equal(originHits.length, 0, 'перемотка в середину не должна ходить в источник при полном кэше');
 });
 
+test('суффиксный Range отдаёт хвост файла, а end за пределами файла клампится', async () => {
+  await originReady;
+  failChunkFromOrigin = false;
+  const sess = await mp4Proxy.createSession(streamUrl, 5, true);
+  assert.equal(sess.supported, true);
+  await waitFor(() => {
+    const p = mp4Proxy.getProgress(sess.sessionId);
+    return p && p.completed === p.total;
+  });
+
+  // bytes=-2048 — последние 2048 байт (так медиаклиенты пробуют moov в хвосте MP4),
+  // а не bytes 0-2048, как трактовал наивный парсинг пустого start.
+  const suffixRes = await fetch(sess.proxyUrl, { headers: { Range: 'bytes=-2048' } });
+  assert.equal(suffixRes.status, 206);
+  assert.equal(suffixRes.headers.get('content-range'), `bytes ${SIZE - 2048}-${SIZE - 1}/${SIZE}`);
+  const suffixBuf = Buffer.from(await suffixRes.arrayBuffer());
+  assert.ok(suffixBuf.equals(DATA.subarray(SIZE - 2048)));
+
+  // end за пределами размера файла: кламп до EOF, а не 416.
+  const clamped = await getRange(sess.proxyUrl, 0, SIZE + 99999);
+  assert.equal(clamped.status, 206);
+  assert.equal(clamped.buf.length, SIZE);
+  assert.ok(clamped.buf.equals(DATA));
+});
+
 test('упавший чанк не засчитывается в 100%, но докачивается по запросу', async () => {
   await originReady;
   failChunkFromOrigin = true;

@@ -72,6 +72,8 @@ class Mp4ProxyServer {
     session.controllers.clear();
     session.chunks.clear();
     session.inFlight.clear();
+    session.foregroundChunks.clear();
+    session.foregroundActive = 0;
     session.queue = [];
   }
 
@@ -154,6 +156,11 @@ class Mp4ProxyServer {
       controllers: new Set(),
       queue: [],
       activeCount: 0,
+      // Чанки, запрошенные браузером прямо сейчас (playhead/перемотка): им
+      // pumpQueue отдаёт зарезервированный слот вместо фоновой докачки.
+      foregroundChunks: new Set(),
+      foregroundActive: 0,
+      reserveWorkers: maxConcurrency > 1 ? 1 : 0,
       // Уникальные чанки, реально лежащие в кэше. Счётчик попыток сюда не входит:
       // раньше completedChunks инкрементился и при окончательной неудаче чанка,
       // из-за чего прогресс показывал 100% при дырах в кэше.
@@ -227,7 +234,10 @@ class Mp4ProxyServer {
     let failedRounds = 0;
     while (!session.aborted) {
       const cached = session.chunks.get(chunkIndex);
-      if (cached) return cached;
+      if (cached) {
+        session.foregroundChunks.delete(chunkIndex);
+        return cached;
+      }
 
       const flight = session.inFlight.get(chunkIndex);
       if (flight) {
@@ -245,6 +255,7 @@ class Mp4ProxyServer {
             throw new Error(`Chunk ${chunkIndex} failed after retries`);
           }
           session.retries.delete(chunkIndex);
+          session.foregroundChunks.add(chunkIndex);
           session.queue.unshift(chunkIndex);
           this.pumpQueue(session);
         }
@@ -252,7 +263,9 @@ class Mp4ProxyServer {
       }
 
       // Чанка нет в кэше и он не качается: ставим в начало очереди с высоким приоритетом
-      // (перемотка в конец файла не должна ждать, пока докачаются все предыдущие чанки).
+      // (перемотка в конец файла не должна ждать, пока докачаются все предыдущие чанки)
+      // и помечаем foreground — pumpQueue отдаст ему зарезервированный слот.
+      session.foregroundChunks.add(chunkIndex);
       const existingPos = session.queue.indexOf(chunkIndex);
       if (existingPos > 0) {
         session.queue.splice(existingPos, 1);
@@ -271,17 +284,26 @@ class Mp4ProxyServer {
   }
 
   pumpQueue(session) {
-    while (!session.aborted && session.activeCount < session.maxConcurrency && session.queue.length > 0) {
-      const chunkIndex = session.queue.shift();
+    while (!session.aborted && session.queue.length > 0) {
+      const chunkIndex = session.queue[0];
       if (chunkIndex === undefined || session.chunks.has(chunkIndex) || session.inFlight.has(chunkIndex)) {
+        session.queue.shift();
         continue;
       }
+      // Foreground-чанк (запрошен браузером) может занять любой слот, фоновая
+      // докачка — все, кроме зарезервированного: иначе при 50 потоках чанк
+      // плейхеда ждёт освобождения воркеров и делит канал со всеми фоновыми.
+      const isForeground = session.foregroundChunks.has(chunkIndex);
+      const limit = isForeground ? session.maxConcurrency : session.maxConcurrency - (session.reserveWorkers || 0);
+      if (session.activeCount >= limit) break;
+      session.queue.shift();
 
       const start = chunkIndex * CHUNK_SIZE;
       const end = Math.min(session.contentLength - 1, start + CHUNK_SIZE - 1);
       if (start > end) continue;
 
       session.activeCount++;
+      if (isForeground) session.foregroundActive++;
       const ctrl = new AbortController();
       session.controllers.add(ctrl);
       const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
@@ -298,6 +320,14 @@ class Mp4ProxyServer {
             throw new Error(`HTTP ${res.status}`);
           }
           const arrayBuf = await res.arrayBuffer();
+          // Источник, проигнорировавший Range, вернёт тело не той длины (часто —
+          // весь файл одним «чанком»): такой буфер нельзя класть в кэш под этим
+          // индексом — нарезка отдачи потом будет неверной. Считаем ошибкой и
+          // повторяем; если источник так и не научится Range, ensureChunk сдастся
+          // и плеер откатится на прямую загрузку.
+          if (arrayBuf.byteLength !== end - start + 1) {
+            throw new Error(`Chunk ${chunkIndex} size mismatch: ${arrayBuf.byteLength} != ${end - start + 1}`);
+          }
           const buf = Buffer.from(arrayBuf);
           if (!session.aborted) {
             if (!session.fullSeriesMode && session.chunks.size >= session.maxCacheChunks) {
@@ -329,7 +359,11 @@ class Mp4ProxyServer {
           clearTimeout(timer);
           session.controllers.delete(ctrl);
           session.inFlight.delete(chunkIndex);
-          session.activeCount--;
+          session.activeCount = Math.max(0, session.activeCount - 1);
+          if (isForeground) {
+            session.foregroundChunks.delete(chunkIndex);
+            session.foregroundActive = Math.max(0, session.foregroundActive - 1);
+          }
           this.pumpQueue(session);
         });
 
@@ -366,9 +400,20 @@ class Mp4ProxyServer {
     if (rangeHeader) {
       const rangeMatch = rangeHeader.match(/bytes=(\d*)-(\d*)/);
       if (rangeMatch) {
-        start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
-        end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : total - 1;
-        if (start >= total || end >= total || start > end) {
+        if (!rangeMatch[1] && rangeMatch[2]) {
+          // Суффиксный диапазон bytes=-N: последние N байт (probe moov в хвосте
+          // файла). Раньше трактовался как 0-N и отдавал начало вместо хвоста.
+          const suffixLen = parseInt(rangeMatch[2], 10);
+          end = total - 1;
+          start = Math.max(0, total - suffixLen);
+        } else {
+          start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
+          end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : total - 1;
+        }
+        // End за пределами файла клампим, а не 416: так требует RFC 9110, и ряд
+        // медиаклиентов именно так запрашивает хвост («bytes=<start>-» с большим end).
+        end = Math.min(end, total - 1);
+        if (start >= total || start > end) {
           res.writeHead(416, { 'Content-Range': `bytes */${total}` });
           res.end();
           return;

@@ -31,6 +31,12 @@ class ParallelHlsFragmentLoader {
         completedSegments: 0,
         onProgress: null,
         playlistUrls: [], // упорядоченный список URL сегментов текущего плейлиста
+        playlistDurations: [], // длительности фрагментов, выровненные с playlistUrls
+        totalDurationSeconds: 0,
+        frontierSeconds: 0, // непрерывно скачано с начала плейлиста (сек)
+        foregroundUrls: new Set(), // сегменты, прямо запрошенные Hls.js (приоритет над фоном)
+        foregroundActive: 0, // сколько foreground-загрузок сейчас в полёте
+        reserveWorkers: 1, // слотов держим про запас под foreground (не отдаём фону)
         aborted: false,
       };
     }
@@ -53,6 +59,11 @@ class ParallelHlsFragmentLoader {
     state.delivered.clear();
     state.queue = [];
     state.playlistUrls = [];
+    state.playlistDurations = [];
+    state.totalDurationSeconds = 0;
+    state.frontierSeconds = 0;
+    state.foregroundUrls.clear();
+    state.foregroundActive = 0;
     state.activeCount = 0;
     state.playlistInitialized = false;
     state.totalSegments = 0;
@@ -66,29 +77,80 @@ class ParallelHlsFragmentLoader {
     state.fullSeriesMode = enabled;
     state.maxConcurrency = enabled ? concurrency : 6;
     state.maxCacheEntries = enabled ? 5000 : 20;
+    // Один воркер не отдаём фоновой докачке: сегмент, который Hls.js запросил прямо
+    // сейчас (playhead/in-flight провал), стартует немедленно, а не ждёт освобождения
+    // всех N фоновых загрузок и не делит канал с ними поровну.
+    state.reserveWorkers = state.maxConcurrency > 1 ? 1 : 0;
     state.onProgress = onProgress || null;
   }
 
   static recountCompleted(state) {
     // Прогресс считаем по факту наличия сегментов текущего плейлиста в кэше,
     // а не по числу попыток загрузки: иначе бейдж показывает 100% при пустом кэше.
-    state.completedSegments = state.playlistUrls.filter((u) => state.cache.has(u)).length;
-    return state.completedSegments;
+    // Заодно считаем frontier — сколько секунд скачано непрерывно с начала:
+    // «70% где попало, с дырой на 3-й минуте» для последовательного плеера
+    // равносильно 3:00 готовности, а не 70%.
+    const urls = state.playlistUrls || [];
+    const durations = state.playlistDurations || [];
+    let completed = 0;
+    let frontier = 0;
+    let contiguous = true;
+    for (let i = 0; i < urls.length; i++) {
+      if (state.cache.has(urls[i])) {
+        completed++;
+        if (contiguous) frontier += durations[i] || 0;
+      } else {
+        contiguous = false;
+      }
+    }
+    state.completedSegments = completed;
+    state.frontierSeconds = frontier;
+    return completed;
   }
 
   static notifyProgress(state) {
     if (typeof state.onProgress === 'function' && state.totalSegments > 0) {
-      state.onProgress(ParallelHlsFragmentLoader.recountCompleted(state), state.totalSegments);
+      state.onProgress(
+        ParallelHlsFragmentLoader.recountCompleted(state),
+        state.totalSegments,
+        state.frontierSeconds,
+        state.totalDurationSeconds,
+      );
     }
   }
 
   static setPlaylistFragments(hlsInstance, fragments) {
     const state = ParallelHlsFragmentLoader.getCache(hlsInstance);
     state.aborted = false;
-    const urls = Array.from(new Set((fragments || []).map((f) => f && f.url).filter(Boolean)));
+    // Дедуп с сохранением порядка и длительностей (нужны для frontier в бейдже)
+    const durationByUrl = new Map();
+    for (const f of fragments || []) {
+      if (f && f.url && !durationByUrl.has(f.url)) {
+        durationByUrl.set(f.url, typeof f.duration === 'number' && f.duration > 0 ? f.duration : 0);
+      }
+    }
+    const urls = Array.from(durationByUrl.keys());
     state.playlistUrls = urls;
+    state.playlistDurations = urls.map((u) => durationByUrl.get(u) || 0);
+    state.totalDurationSeconds = state.playlistDurations.reduce((a, b) => a + b, 0);
     state.totalSegments = urls.length;
     state.playlistInitialized = urls.length > 0;
+
+    // Очередь прежнего плейлиста (например, старого качества при ABR-переключении)
+    // больше не нужна: если её не почистить, воркеры продолжат качать сегменты,
+    // которые плеер никогда не запросит, а новые встанут за ними в конец очереди.
+    // Уже летящие запросы не прерываем (сегмент докачается и ляжет в кэш — при
+    // возврате на это качество пригодится), но новых устаревших не стартуем.
+    if (urls.length > 0) {
+      const current = new Set(urls);
+      state.queue = state.queue.filter((u) => current.has(u));
+      for (const u of Array.from(state.foregroundUrls)) {
+        if (!current.has(u)) state.foregroundUrls.delete(u);
+      }
+      for (const u of Array.from(state.retries.keys())) {
+        if (!current.has(u)) state.retries.delete(u);
+      }
+    }
 
     if (state.fullSeriesMode && urls.length > 0) {
       // Докачиваем отсутствующие сегменты именно этого плейлиста. Работает не только
@@ -132,13 +194,28 @@ class ParallelHlsFragmentLoader {
   }
 
   static pumpQueue(state) {
-    while (!state.aborted && state.activeCount < state.maxConcurrency && state.queue.length > 0) {
-      const url = state.queue.shift();
+    while (!state.aborted && state.queue.length > 0) {
+      const url = state.queue[0];
+      if (!url) {
+        state.queue.shift();
+        continue;
+      }
       // delivered не является чёрным списком: сегмент могли выселить из кэша
       // (потоковый режим / переполнение), и при перемотке его нужно докачать снова.
-      if (!url || state.cache.has(url) || state.inFlight.has(url)) continue;
+      if (state.cache.has(url) || state.inFlight.has(url)) {
+        state.queue.shift();
+        continue;
+      }
+      // Foreground (сегмент прямо запрошен Hls.js) может занять любой слот,
+      // фоновая докачка — все, кроме зарезервированного: иначе при 50 потоках
+      // нужный сегмент ждёт и делит канал со всеми 50 фоновыми загрузками.
+      const isForeground = state.foregroundUrls.has(url);
+      const limit = isForeground ? state.maxConcurrency : state.maxConcurrency - (state.reserveWorkers || 0);
+      if (state.activeCount >= limit) break;
+      state.queue.shift();
 
       state.activeCount++;
+      if (isForeground) state.foregroundActive++;
       const tRequest = performance.now();
       const controller = new AbortController();
       state.controllers.add(controller);
@@ -190,7 +267,11 @@ class ParallelHlsFragmentLoader {
           clearTimeout(timeoutId);
           state.controllers.delete(controller);
           state.inFlight.delete(url);
-          state.activeCount--;
+          state.activeCount = Math.max(0, state.activeCount - 1);
+          if (isForeground) {
+            state.foregroundUrls.delete(url);
+            state.foregroundActive = Math.max(0, state.foregroundActive - 1);
+          }
           ParallelHlsFragmentLoader.pumpQueue(state);
         });
 
@@ -214,9 +295,27 @@ class ParallelHlsFragmentLoader {
     // Запускаем параллельную предзагрузку следующих сегментов
     ParallelHlsFragmentLoader.schedulePrefetch(hlsInstance, url);
 
-    const fallback = () => this.innerLoader.load(context, config, callbacks);
+    const fallback = () => {
+      state.foregroundUrls.delete(url);
+      return this.innerLoader.load(context, config, callbacks);
+    };
+
+    // Сегмент нужен плееру прямо сейчас: в голову очереди + маркер foreground,
+    // чтобы pumpQueue отдал ему зарезервированный слот, а не поставил за фоном.
+    const prioritize = () => {
+      state.foregroundUrls.add(url);
+      const pos = state.queue.indexOf(url);
+      if (pos > 0) {
+        state.queue.splice(pos, 1);
+        state.queue.unshift(url);
+      } else if (pos === -1) {
+        state.queue.unshift(url);
+      }
+      ParallelHlsFragmentLoader.pumpQueue(state);
+    };
 
     const deliverEntry = (entry) => {
+      state.foregroundUrls.delete(url);
       if (!entry || !entry.data) {
         return fallback();
       }
@@ -242,9 +341,15 @@ class ParallelHlsFragmentLoader {
       stats.loaded = entry.size;
       stats.total = entry.size;
       if (stats.loading) {
-        stats.loading.start = entry.tRequest;
-        stats.loading.first = entry.tFirst;
-        stats.loading.end = entry.tLoad;
+        // Не подставляем времена фоновой загрузки: сегмент, скачанный заранее
+        // под конкуренцией N потоков, «висел» в кэше секунды, а отдача из памяти
+        // мгновенна. Старые тайминги превращались в замер bandwidth у Hls.js,
+        // занижали оценку канала и провоцировали ABR-даунсвитч на другой уровень
+        // (с потерей кэша). Нулевая длительность замер Hls.js пропускает.
+        const now = performance.now();
+        stats.loading.start = now;
+        stats.loading.first = now;
+        stats.loading.end = now;
       }
       if (callbacks && callbacks.onSuccess) {
         callbacks.onSuccess({ url, data: entry.data }, stats, context, null);
@@ -285,8 +390,7 @@ class ParallelHlsFragmentLoader {
               return;
             }
             state.retries.delete(url);
-            state.queue.unshift(url);
-            ParallelHlsFragmentLoader.pumpQueue(state);
+            prioritize();
           }
           continue;
         }
@@ -294,8 +398,7 @@ class ParallelHlsFragmentLoader {
         // 3. Сегмент из текущего плейлиста, но отсутствует: ставим в начало очереди
         // и качаем параллельным pump-ом (перемотка), а не одиночным XHR из источника.
         if (state.playlistUrls.includes(url)) {
-          if (!state.queue.includes(url)) state.queue.unshift(url);
-          ParallelHlsFragmentLoader.pumpQueue(state);
+          prioritize();
           if (state.aborted || this.stats.aborted) return;
           if (state.inFlight.has(url)) continue;
           // Все воркеры заняты фоновой докачкой — сегмент уже первый в очереди, подождём тик.
@@ -526,18 +629,48 @@ class DoramaPlayer {
     if (stats) stats.innerText = `0% • Подготовка ${concurrency} ${unitLabel}...`;
   }
 
-  updatePreloadUI(completed, total, thresholdPercent = 5, concurrency = 20, unitName = 'сегментов') {
+  updatePreloadUI(
+    completed,
+    total,
+    thresholdPercent = 5,
+    concurrency = 20,
+    unitName = 'сегментов',
+    frontierSeconds = null,
+    totalDurationSeconds = null,
+  ) {
     const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
     const overlay = document.getElementById('preload-overlay');
     const fill = document.getElementById('preload-bar-fill');
     const stats = document.getElementById('preload-stats');
     const badge = document.getElementById('preload-badge');
 
+    const fmtDur = (s) => {
+      const sec = Math.max(0, Math.round(s || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const rest = sec % 60;
+      return h > 0
+        ? `${h}:${String(m).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+        : `${m}:${String(rest).padStart(2, '0')}`;
+    };
+    const hasFrontier = typeof frontierSeconds === 'number' && totalDurationSeconds > 0;
+
     if (fill) fill.style.width = `${percent}%`;
-    if (stats) stats.innerText = `${percent}% (${completed} из ${total} ${unitName})`;
+    if (stats) {
+      stats.innerText = `${percent}% (${completed} из ${total} ${unitName})`;
+      if (hasFrontier) stats.innerText += ` • скачано до ${fmtDur(frontierSeconds)}`;
+    }
     if (badge) {
       badge.style.display = 'block';
-      badge.innerText = percent >= 100 ? 'Кэш: 100% ✓' : `Скачивание (${concurrency}x): ${percent}%`;
+      if (percent >= 100) {
+        badge.innerText = 'Кэш: 100% ✓';
+      } else if (hasFrontier) {
+        // Процент сегментов вразброс не означает готовность к просмотру:
+        // показываем, до какой минуты всё скачано непрерывно с начала.
+        badge.innerText = `Скачано до ${fmtDur(frontierSeconds)} / ${fmtDur(totalDurationSeconds)} (${percent}%)`;
+      } else {
+        badge.innerText = `Скачивание (${concurrency}x): ${percent}%`;
+      }
     }
 
     if (percent >= thresholdPercent && overlay && overlay.style.display !== 'none') {
@@ -629,6 +762,22 @@ class DoramaPlayer {
           // Если проксированный поток не воспроизвелся, пробуем прямой URL
           if (targetSrc !== streamUrl && this.loadToken === token) {
             console.warn('[Mp4Proxy] Ошибка воспроизведения через прокси, откат на прямой URL');
+            // Главное: остановить фоновую докачку и поллинг прогресса. Иначе сессия
+            // прокси до конца фильма качает файл в память, поллинг продолжает
+            // показывать растущий «Скачивание: N%» (хотя плеер это уже не читает),
+            // а N параллельных запросов параллельно душат прямой стрим с CDN.
+            if (this.mp4PollTimer) {
+              clearInterval(this.mp4PollTimer);
+              this.mp4PollTimer = null;
+            }
+            if (this.mp4SessionId) {
+              const sid = this.mp4SessionId;
+              this.mp4SessionId = null;
+              if (window.api && window.api.stopMp4Proxy) {
+                window.api.stopMp4Proxy(sid).catch(() => {});
+              }
+            }
+            this.hidePreloadUI();
             targetSrc = streamUrl;
             this.video.src = streamUrl;
             this.video.load();
@@ -697,20 +846,35 @@ class DoramaPlayer {
       if (isPrefetchMode) {
         this.showPreloadOverlay(prefetchConcurrency);
 
-        ParallelHlsFragmentLoader.configureFullSeriesMode(this.hls, prefetchConcurrency, (completed, total) => {
-          this.updatePreloadUI(completed, total, 5, prefetchConcurrency);
-          const percent = total > 0 ? (completed / total) * 100 : 0;
-          if (!playbackStarted && percent >= 5) {
-            playbackStarted = true;
-            applyResume();
-          }
-        });
+        ParallelHlsFragmentLoader.configureFullSeriesMode(
+          this.hls,
+          prefetchConcurrency,
+          (completed, total, frontierSeconds, totalDurationSeconds) => {
+            this.updatePreloadUI(
+              completed,
+              total,
+              5,
+              prefetchConcurrency,
+              'сегментов',
+              frontierSeconds,
+              totalDurationSeconds,
+            );
+            const percent = total > 0 ? (completed / total) * 100 : 0;
+            if (!playbackStarted && percent >= 5) {
+              playbackStarted = true;
+              applyResume();
+            }
+          },
+        );
       }
 
       this.hls.on(window.Hls.Events.LEVEL_LOADED, (event, data) => {
-        if (data && data.details && Array.isArray(data.details.fragments)) {
-          ParallelHlsFragmentLoader.setPlaylistFragments(this.hls, data.details.fragments);
-        }
+        const details = data && data.details;
+        if (!details || !Array.isArray(details.fragments)) return;
+        // Предзагрузка missчитает только основной (видео) плейлист: аудио/субтитры
+        // не должны заменять playlistUrls и чистить очередь видеосегментов.
+        if (details.levelType === 'audio' || details.levelType === 'subtitle') return;
+        ParallelHlsFragmentLoader.setPlaylistFragments(this.hls, details.fragments);
       });
 
       this.hls.loadSource(streamUrl);
@@ -823,9 +987,21 @@ class DoramaPlayer {
         const downloadMode = localStorage.getItem('player_download_mode') || 'stream';
         const prefetchConcurrency = this.getPrefetchConcurrency(downloadMode);
         if (prefetchConcurrency > 0) {
-          ParallelHlsFragmentLoader.configureFullSeriesMode(this.hls, prefetchConcurrency, (completed, total) => {
-            this.updatePreloadUI(completed, total, 5, prefetchConcurrency);
-          });
+          ParallelHlsFragmentLoader.configureFullSeriesMode(
+            this.hls,
+            prefetchConcurrency,
+            (completed, total, frontierSeconds, totalDurationSeconds) => {
+              this.updatePreloadUI(
+                completed,
+                total,
+                5,
+                prefetchConcurrency,
+                'сегментов',
+                frontierSeconds,
+                totalDurationSeconds,
+              );
+            },
+          );
         }
         this.hls.off(window.Hls.Events.MANIFEST_PARSED);
         this.hls.loadSource(nextUrl);

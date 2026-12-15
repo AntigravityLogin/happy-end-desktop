@@ -155,6 +155,72 @@ test('ABR: LEVEL_LOADED нового качества ставит его сег
   assert.deepEqual(lastProgress, [6, 6], 'прогресс должен считаться по текущему плейлисту');
 });
 
+test('frontier: дырка в сегменте обрывает непрерывную границу скачанного', async () => {
+  const h = createHarness((url) =>
+    url.includes('seg2')
+      ? Promise.resolve({ ok: false, status: 500, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) })
+      : okFetch(),
+  );
+  const hls = {};
+  let lastProgress = null;
+  h.Loader.configureFullSeriesMode(hls, 3, (completed, total, frontier, totalDur) => {
+    lastProgress = [completed, total, frontier, totalDur];
+  });
+  const frags = Array.from({ length: 6 }, (_, i) => ({ url: `https://cdn/seg${i}.ts`, duration: 10 }));
+  h.Loader.setPlaylistFragments(hls, frags);
+
+  const state = h.Loader.getCache(hls);
+  await h.waitFor(() => state.queue.length === 0 && state.activeCount === 0 && state.cache.size === 5);
+  // 5 из 6 сегментов скачано, но seg2 отсутствует: непрерывно готово только до 0:20
+  assert.deepEqual(lastProgress, [5, 6, 20, 60]);
+  assert.equal(state.frontierSeconds, 20);
+});
+
+test('смена плейлиста (ABR) чистит очередь прежнего качества', async () => {
+  const delayedFetch = () =>
+    new Promise((resolve) =>
+      setTimeout(() => resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }), 200),
+    );
+  const h = createHarness(delayedFetch);
+  const hls = {};
+  h.Loader.configureFullSeriesMode(hls, 2, null);
+  const frags360 = Array.from({ length: 6 }, (_, i) => ({ url: `https://cdn/360/seg${i}.ts` }));
+  h.Loader.setPlaylistFragments(hls, frags360);
+  const state = h.Loader.getCache(hls);
+  // первый сегмент в полёте, остальные 360 ждут в очереди
+  assert.equal(state.queue.filter((u) => u.includes('/360/')).length, 5);
+
+  const frags720 = Array.from({ length: 6 }, (_, i) => ({ url: `https://cdn/720/seg${i}.ts` }));
+  h.Loader.setPlaylistFragments(hls, frags720); // ABR-переключение
+  assert.equal(
+    state.queue.some((u) => u.includes('/360/')),
+    false,
+    'очередь не должна содержать сегменты старого качества',
+  );
+  assert.equal(state.queue.filter((u) => u.includes('/720/')).length, 6);
+});
+
+test('foreground: запрошенный Hls.js сегмент занимает зарезервированный слот сразу', async () => {
+  const delayedFetch = () =>
+    new Promise((resolve) =>
+      setTimeout(() => resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }), 500),
+    );
+  const h = createHarness(delayedFetch);
+  const hls = {};
+  h.Loader.configureFullSeriesMode(hls, 2, null); // фон: 1 воркер, +1 зарезервирован
+  const frags = Array.from({ length: 4 }, (_, i) => ({ url: `https://cdn/seg${i}.ts` }));
+  h.Loader.setPlaylistFragments(hls, frags);
+  assert.equal(h.fetchCalls.length, 1, 'фоновая докачка занимает только незарезервированные слоты');
+
+  // Hls.js прямо запрашивает последний сегмент (playhead) — он должен стартовать
+  // немедленно на зарезервированном слоте, а не ждать фон и очередь перед ним.
+  const loaded = h.fakeLoad(hls, frags[3].url);
+  await sleep(20); // load() у Hls.js асинхронна (await Promise.resolve() перед приоритизацией)
+  assert.equal(h.fetchCalls.length, 2);
+  assert.equal(h.fetchCalls[1], frags[3].url);
+  await loaded;
+});
+
 test('неудачные загрузки не засчитываются как скачанные (нет ложных 100%)', async () => {
   const h = createHarness(() =>
     Promise.resolve({ ok: false, status: 500, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }),
