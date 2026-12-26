@@ -2,10 +2,49 @@
 // stealth-инжекты и единый User-Agent. Провайдеры больше не копируют эту логику по отдельности:
 // правка в одном месте применяется сразу ко всем (doramyclub, kinogo и будущим).
 const { USER_AGENT, CHROME_MAJOR, secChUaFor } = require('../shared/constants');
+const { urlMatchesHosts } = require('../shared/hostname');
 
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_RETRIES = 3;
 const DEFAULT_BACKOFF_MS = 1500;
+const MAX_CONCURRENT_ELECTRON_WINDOWS = 3;
+
+// Семафор headless-окон: параллельные страницы каталога не должны плодить
+// по BrowserWindow на запрос. Очередь FIFO, слот освобождается в finally.
+const electronWindowSemaphore = {
+  active: 0,
+  queue: [],
+  acquire() {
+    if (this.active < MAX_CONCURRENT_ELECTRON_WINDOWS) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => this.queue.push(resolve));
+  },
+  release() {
+    const next = this.queue.shift();
+    if (next) {
+      next(); // слот переходит следующему, active не меняем
+    } else {
+      this.active = Math.max(0, this.active - 1);
+    }
+  },
+  get activeCount() {
+    return this.active;
+  },
+  get pendingCount() {
+    return this.queue.length;
+  },
+};
+
+async function runWithElectronWindowSlot(fn) {
+  await electronWindowSemaphore.acquire();
+  try {
+    return await fn();
+  } finally {
+    electronWindowSemaphore.release();
+  }
+}
 
 function isRetryableError(error) {
   if (!error) return false;
@@ -57,22 +96,13 @@ class BaseProvider {
 
   /** Подходит ли URL этому провайдеру (по hostname из baseUrl/hostnames, не по подстроке). */
   matchesUrl(url) {
-    let hostname = '';
-    try {
-      hostname = new URL(url).hostname.toLowerCase();
-    } catch (_) {
-      return false;
-    }
     const hosts = new Set(this.hostnames.map((h) => h.toLowerCase()));
     if (this.baseUrl) {
       try {
         hosts.add(new URL(this.baseUrl).hostname.toLowerCase());
       } catch (_) {}
     }
-    for (const host of hosts) {
-      if (hostname === host || hostname.endsWith(`.${host}`)) return true;
-    }
-    return false;
+    return urlMatchesHosts(url, [...hosts]);
   }
 
   normalizeUrl(rawUrl) {
@@ -236,6 +266,11 @@ class BaseProvider {
    * @param {object} [opts.loadOptions] доп. опции loadURL
    */
   fetchHtmlViaElectron(url, opts = {}) {
+    // Семафор: одновременных headless-окон не больше MAX_CONCURRENT_ELECTRON_WINDOWS
+    return runWithElectronWindowSlot(() => this.fetchHtmlViaElectronUnlocked(url, opts));
+  }
+
+  fetchHtmlViaElectronUnlocked(url, opts = {}) {
     const timeoutMs = opts.timeoutMs ?? 20000;
     const settleMs = opts.settleMs ?? 1000;
     const htmlExpr = opts.htmlExpr || 'document.documentElement.outerHTML';
@@ -304,3 +339,6 @@ class BaseProvider {
 
 module.exports = BaseProvider;
 module.exports.isRetryableError = isRetryableError;
+module.exports.electronWindowSemaphore = electronWindowSemaphore;
+module.exports.runWithElectronWindowSlot = runWithElectronWindowSlot;
+module.exports.MAX_CONCURRENT_ELECTRON_WINDOWS = MAX_CONCURRENT_ELECTRON_WINDOWS;

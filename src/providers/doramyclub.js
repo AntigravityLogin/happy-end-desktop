@@ -1,9 +1,10 @@
 const cheerio = require('cheerio');
-const vm = require('vm');
 // fetch — глобальный (Node 22+ / Electron), без node-fetch
 const DoramaStreamExtractor = require('../../extractor');
 const BaseProvider = require('./base-provider');
 const { FALLBACK_POSTER } = require('../shared/constants');
+const { urlMatchesHosts, hostMatches } = require('../shared/hostname');
+const { getProviderUserAgent, saveProviderUserAgent } = require('../shared/provider-session-store');
 
 const BASE_URL = 'https://doramy.club';
 const ELECTRON_PARTITION = 'persist:doramyclub';
@@ -18,6 +19,10 @@ class DoramyClubProvider extends BaseProvider {
       hostnames: ['doramy.club'],
       partition: ELECTRON_PARTITION,
     });
+    // Восстанавливаем UA, привязанный к cf_clearance, после рестарта:
+    // без него кука в persist-партиции молча не работает с дефолтным UA.
+    const savedUa = getProviderUserAgent(this.id);
+    if (savedUa) this.customUserAgent = savedUa;
   }
 
   // Старое имя: активный UA может быть переопределён импортированным из браузера (cf_clearance)
@@ -192,6 +197,86 @@ class DoramyClubProvider extends BaseProvider {
     return 'https://' + u.replace(/^\/+/, '');
   }
 
+  // Разбор литерального массива строк из uvk.show(...) БЕЗ исполнения удалённого JS.
+  // Поддерживается JSON и одно/двухкавычный JS-литерал строк (с экранированием \', \" , \\ и \xNN/\uNNNN).
+  // Любая конструкция вне литералов (идентификаторы, вызовы, операторы) — ошибка парсинга,
+  // вызов пропускается целиком: в main-процессе код с чужого сайта не выполняется.
+  parseStringArrayLiteral(source) {
+    const text = String(source);
+    let pos = 0;
+    const skipWs = () => {
+      while (pos < text.length && /\s/.test(text[pos])) pos++;
+    };
+    const parseString = () => {
+      const quote = text[pos];
+      if (quote !== '"' && quote !== "'") throw new Error('ожидалась строка');
+      pos++;
+      let out = '';
+      while (pos < text.length) {
+        const ch = text[pos++];
+        if (ch === quote) return out;
+        if (ch !== '\\') {
+          out += ch;
+          continue;
+        }
+        const esc = text[pos++];
+        if (esc === undefined) break;
+        if (esc === 'n') out += '\n';
+        else if (esc === 't') out += '\t';
+        else if (esc === 'r') out += '\r';
+        else if (esc === 'b') out += '\b';
+        else if (esc === 'f') out += '\f';
+        else if (esc === '0') out += '\0';
+        else if (esc === 'x') {
+          out += String.fromCharCode(parseInt(text.slice(pos, pos + 2), 16) || 0);
+          pos += 2;
+        } else if (esc === 'u') {
+          out += String.fromCharCode(parseInt(text.slice(pos, pos + 4), 16) || 0);
+          pos += 4;
+        } else if (esc === '\n') {
+          // line continuation — ничего не добавляем
+        } else out += esc;
+      }
+      throw new Error('незакрытая строка');
+    };
+    const parseValue = (depth) => {
+      if (depth > 64) throw new Error('слишком глубокая вложенность');
+      skipWs();
+      if (text[pos] === '[') {
+        pos++;
+        const arr = [];
+        skipWs();
+        if (text[pos] === ']') {
+          pos++;
+          return arr;
+        }
+        for (;;) {
+          arr.push(parseValue(depth + 1));
+          skipWs();
+          if (text[pos] === ',') {
+            pos++;
+            skipWs();
+            if (text[pos] === ']') {
+              pos++;
+              return arr;
+            }
+            continue;
+          }
+          if (text[pos] === ']') {
+            pos++;
+            return arr;
+          }
+          throw new Error('ожидалась , или ]');
+        }
+      }
+      return parseString();
+    };
+    const value = parseValue(0);
+    skipWs();
+    if (pos !== text.length) throw new Error('хвостовое содержимое после литерала');
+    return value;
+  }
+
   parseUvkEpisodes(html, doramaUrl) {
     const episodes = [];
     const seenLinks = new Set();
@@ -201,8 +286,8 @@ class DoramyClubProvider extends BaseProvider {
     let match;
     while ((match = uvkRegex.exec(html)) !== null) {
       try {
-        const seasons = vm.runInNewContext(match[1]);
-        const playlists = vm.runInNewContext(match[2]);
+        const seasons = this.parseStringArrayLiteral(match[1]);
+        const playlists = this.parseStringArrayLiteral(match[2]);
         if (!Array.isArray(playlists)) continue;
 
         playlists.forEach((group, groupIdx) => {
@@ -255,7 +340,7 @@ class DoramyClubProvider extends BaseProvider {
       ].filter((s) => s && !s.trim().startsWith('data:'));
       const img = rawImgs[0] ? rawImgs[0].trim() : '';
 
-      if (href && href.includes('doramy.club/') && href.endsWith('.html') && text.length > 2) {
+      if (href && hostMatches(href, 'doramy.club') && href.endsWith('.html') && text.length > 2) {
         if (!seen.has(href)) {
           seen.add(href);
           let fullLink = href.startsWith('http') ? href : this.baseUrl + (href.startsWith('/') ? '' : '/') + href;
@@ -492,7 +577,7 @@ class DoramyClubProvider extends BaseProvider {
     if (episodes.length === 0) {
       $('iframe').each((i, el) => {
         let epLink = $(el).attr('src') || $(el).attr('data-src') || '';
-        if (epLink && (epLink.includes('kodik') || epLink.includes('player') || epLink.includes('embed'))) {
+        if (epLink && (hostMatches(epLink, 'kodik.info') || epLink.includes('/player') || epLink.includes('/embed'))) {
           episodes.push({
             title: `Плеер ${episodes.length + 1}`,
             link: this.normalizeUrl(epLink),
@@ -541,15 +626,15 @@ class DoramyClubProvider extends BaseProvider {
     }
 
     // Если ссылка ведёт на Kodik — извлекаем .m3u8 через headless Electron
-    if (targetUrl.includes('kodik')) {
+    if (urlMatchesHosts(targetUrl, ['kodik.info'])) {
       return await this.extractKodikStreamViaElectron(targetUrl, refererUrl);
     }
 
     // Если передана сама страница doramy.club — загружаем через Electron и берём первый iframe Kodik
-    if (targetUrl.includes('doramy.club')) {
+    if (urlMatchesHosts(targetUrl, ['doramy.club'])) {
       const html = await this.fetchHtmlViaElectron(targetUrl);
       const uvkEpisodes = this.parseUvkEpisodes(html, targetUrl);
-      if (uvkEpisodes.length > 0 && uvkEpisodes[0].link.includes('kodik')) {
+      if (uvkEpisodes.length > 0 && urlMatchesHosts(uvkEpisodes[0].link, ['kodik.info'])) {
         return await this.extractKodikStreamViaElectron(uvkEpisodes[0].link, targetUrl);
       }
       const $ = cheerio.load(html);
@@ -627,6 +712,11 @@ class DoramyClubProvider extends BaseProvider {
 
     if (userAgent) {
       this.customUserAgent = userAgent;
+      // Персистим рядом с persist-сессией: cf_clearance привязан к UA браузера,
+      // после рестарта без сохранённого UA кука молча перестанет приниматься.
+      if (!saveProviderUserAgent(this.id, userAgent)) {
+        console.warn(`[DoramyClub] Не удалось сохранить User-Agent для cf_clearance (провайдер ${this.id})`);
+      }
     }
 
     await ses.cookies.set({

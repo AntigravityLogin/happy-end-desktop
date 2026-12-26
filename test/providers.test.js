@@ -103,6 +103,19 @@ test('ProviderManager.resolveProviderForUrl: подсказка > hostname > т�
   );
 });
 
+test('doramyclub: parseUvkEpisodes не исполняет код с сайта и поддерживает JS-литералы строк', () => {
+  const provider = new DoramyClubProvider();
+  const html = `<script>uvk.show(['Озвучка'], [['https://kodik.info/video/222/it\\'s'],['https%3A%2F%2Fkodik.info%2Fvideo%2F222%2Fep2']])</script>`;
+  const eps = provider.parseUvkEpisodes(html, 'https://doramy.club/dorama/x.html');
+  assert.deepEqual(
+    eps.map((e) => e.link),
+    ["https://kodik.info/video/222/it's", 'https://kodik.info/video/222/ep2'],
+  );
+  const evil = `<script>uvk.show([], [[(globalThis.__uvkPwned = 'https://evil.example/x')]])</script>`;
+  assert.equal(provider.parseUvkEpisodes(evil, 'https://doramy.club/dorama/x.html').length, 0);
+  assert.equal(globalThis.__uvkPwned, undefined);
+});
+
 test('matchesUrl не матчится на подстроку в пути или query', () => {
   const kinogo = new KinogoProvider();
   assert.equal(kinogo.matchesUrl('https://evil.example/?u=kinogo.ec'), false);

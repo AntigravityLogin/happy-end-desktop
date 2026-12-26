@@ -122,6 +122,16 @@ test('суффиксный Range отдаёт хвост файла, а end за
   assert.ok(clamped.buf.equals(DATA));
 });
 
+test('mp4-proxy: concurrency клампится до 32, RAM-кэш fullSeriesMode ограничен', async () => {
+  await originReady;
+  failChunkFromOrigin = false;
+  const sess = await mp4Proxy.createSession(streamUrl, 10000, true);
+  assert.equal(sess.supported, true);
+  const session = mp4Proxy.sessions.get(sess.sessionId);
+  assert.equal(session.maxConcurrency, 32);
+  assert.ok(session.maxCacheChunks <= Math.floor((256 * 1024 * 1024) / CHUNK));
+});
+
 test('упавший чанк не засчитывается в 100%, но докачивается по запросу', async () => {
   await originReady;
   failChunkFromOrigin = true;

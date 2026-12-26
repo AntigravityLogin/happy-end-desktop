@@ -1,6 +1,6 @@
 {
   "name": "happy-end-desktop",
-  "version": "1.12.4",
+  "version": "1.13.0",
   "description": "All your favorite series and movies in one place without ads and subscriptions",
   "main": "main.js",
   "author": "HappyEnd Contributors",
@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@electron/notarize": "^3.1.2",
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",

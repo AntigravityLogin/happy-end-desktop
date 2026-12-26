@@ -335,52 +335,6 @@ async function openActor(actorUrl, actorName) {
   });
 }
 
-// Open actor modal (for inline actor cards)
-function openActorModal(actor) {
-  currentActorData = actor;
-  const modal = document.getElementById('actor-modal');
-  if (!modal) return;
-
-  document.getElementById('actor-modal-title').textContent = actor.name;
-  document.getElementById('actor-modal-name').textContent = actor.name;
-  const modalPhoto = document.getElementById('actor-modal-photo');
-  const modalFallback = getActorFallbackSvg(actor.name);
-  modalPhoto.onerror = () => {
-    modalPhoto.onerror = null;
-    modalPhoto.src = modalFallback;
-  };
-  modalPhoto.src = window.DoramaComponents.resolvePosterUrl(actor.photo) || modalFallback;
-  modalPhoto.alt = actor.name;
-
-  // Store actor link and name for fetching details
-  modal.dataset.actorLink = actor.link;
-  modal.dataset.actorName = actor.name;
-
-  // Show basic info (role if available)
-  if (actor.role) {
-    const statsEl = document.getElementById('actor-modal-stats');
-    statsEl.innerHTML = '';
-    const statDiv = document.createElement('div');
-    statDiv.className = 'actor-modal-stat';
-    const labelSpan = document.createElement('span');
-    labelSpan.className = 'actor-modal-stat-label';
-    labelSpan.textContent = 'Роль в дораме:';
-    const roleSpan = document.createElement('span');
-    roleSpan.textContent = actor.role;
-    statDiv.appendChild(labelSpan);
-    statDiv.appendChild(roleSpan);
-    statsEl.appendChild(statDiv);
-  } else {
-    document.getElementById('actor-modal-stats').innerHTML = '';
-  }
-
-  // Hide dramas section initially
-  document.getElementById('actor-modal-dramas').style.display = 'none';
-  document.getElementById('actor-modal-dramas-grid').innerHTML = '';
-
-  modal.classList.add('open');
-}
-
 function getActorFallbackSvg(name) {
   const letter = (name || '?').trim().charAt(0).toUpperCase() || '?';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="100%" stop-color="#4c1d95"/></linearGradient></defs><rect width="160" height="160" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="64" font-weight="700">${escapeHtml(letter)}</text></svg>`;

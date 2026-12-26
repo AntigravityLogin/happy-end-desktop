@@ -2,9 +2,11 @@ const cheerio = require('cheerio');
 // fetch — глобальный (Node 22+ / Electron), без node-fetch
 const BaseProvider = require('./base-provider');
 const { FALLBACK_POSTER } = require('../shared/constants');
+const { urlMatchesHosts } = require('../shared/hostname');
 
 const BASE_URL = 'https://kinogo.ec';
 const ELECTRON_PARTITION = 'persist:kinogo';
+const DATAVEX_HOSTS = ['datavex.ws'];
 
 class KinogoProvider extends BaseProvider {
   constructor() {
@@ -195,7 +197,7 @@ class KinogoProvider extends BaseProvider {
     const embedUrl = this.extractDatavexEmbedUrl($);
     let episodes = [];
 
-    if (embedUrl && embedUrl.includes('datavex')) {
+    if (embedUrl && urlMatchesHosts(embedUrl, DATAVEX_HOSTS)) {
       try {
         const embedHtml = await this.fetchHtml(embedUrl, {
           headers: { Referer: `${this.baseUrl}/` },
@@ -239,7 +241,7 @@ class KinogoProvider extends BaseProvider {
       return targetUrl;
     }
 
-    if (targetUrl.includes('datavex')) {
+    if (urlMatchesHosts(targetUrl, DATAVEX_HOSTS)) {
       const embedHtml = await this.fetchHtml(targetUrl, {
         headers: { Referer: `${this.baseUrl}/` },
       });

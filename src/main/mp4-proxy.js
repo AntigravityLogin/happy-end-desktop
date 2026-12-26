@@ -9,6 +9,9 @@ const { USER_AGENT } = require('../shared/constants');
 const CHUNK_SIZE = 512 * 1024; // 512 КБ на чанк для оптимального баланса параллелизма и оверхеда
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_RETRIES = 3;
+const MAX_CONCURRENCY = 32;
+const MAX_RAM_CACHE_BYTES = 256 * 1024 * 1024; // 256 МБ: лимит RAM-кэша fullSeriesMode
+const MAX_CACHE_CHUNKS_FULL = Math.floor(MAX_RAM_CACHE_BYTES / CHUNK_SIZE);
 
 class Mp4ProxyServer {
   constructor() {
@@ -138,8 +141,8 @@ class Mp4ProxyServer {
 
     const sessionId = crypto.randomBytes(8).toString('hex');
     const totalChunks = Math.ceil(meta.contentLength / CHUNK_SIZE);
-    const maxConcurrency = Math.max(1, concurrency || 6);
-    const maxCacheChunks = fullSeriesMode ? totalChunks + 10 : 32;
+    const maxConcurrency = Math.min(MAX_CONCURRENCY, Math.max(1, Math.floor(concurrency) || 6));
+    const maxCacheChunks = fullSeriesMode ? Math.min(totalChunks + 10, MAX_CACHE_CHUNKS_FULL) : 32;
 
     const session = {
       id: sessionId,
@@ -330,7 +333,9 @@ class Mp4ProxyServer {
           }
           const buf = Buffer.from(arrayBuf);
           if (!session.aborted) {
-            if (!session.fullSeriesMode && session.chunks.size >= session.maxCacheChunks) {
+            // В fullSeriesMode кэш тоже ограничен (256 МБ): старейший чанк вытесняем,
+            // недостающие докачиваются повторно по запросу (ensureChunk).
+            if (session.chunks.size >= session.maxCacheChunks && !session.chunks.has(chunkIndex)) {
               const oldestKey = session.chunks.keys().next().value;
               if (oldestKey !== undefined) session.chunks.delete(oldestKey);
             }

@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.11.16-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.13.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -698,7 +698,16 @@ happy-end-desktop/
 - **Исправление постеров Seasonvar:** Для каждого сериала из каталога, поиска и детальной страницы теперь извлекается числовой `serialId` и формируется прямая ссылка на оригинальный CDN постеров Seasonvar (`https://cdn.svstat.net/oblojka/{serialId}.jpg`).
 - **Корректные названия и fallback:** Исправлено отображение названий в ленте обновлений и добавлены надежные fallback-заглушки при отсутствии обложки.
 
-## Версия 1.5.0 (Мультипровайдерная архитектура и добавление Seasonvar.ru)
+## Версия 1.13.0 (2026-12-26) — Фазы 1-4: Безопасность Electron, Надёжность Провайдеров, Улучшение UI/A11y, Аудит и Релиз
+- **Безопасность главного процесса (Фаза 1):** Удалено небезопасное выполнение динамического JS через `vm.runInNewContext` в `doramyclub.js`, заменено безопасным рекурсивным парсером литеральных массивов строк `parseStringArrayLiteral()`. В `ipc.js` добавлена строгая проверка отправителя (`assertSender`), валидация типов параметров IPC и whitelist публичных HTTPS-URL (`src/shared/stream-url.js`), блокирующий приватные сети, loopback и SSRF. В `main.js` включены `sandbox:true`, `setWindowOpenHandler` с дефолтным запретом новых окон, ограничение `will-navigate` и удалены опасные глобальные заголовки `ACAO: *`.
+- **Надёжность и кэширование провайдеров (Фаза 2):** Унифицирован роутинг доменов через хелпер `src/shared/hostname.js` вместо ненадежных `includes()`. Реализован персист пользовательского `customUserAgent` в изолированном файле `provider_user_agents.json` в `userData`. В `base-provider.js` добавлен FIFO-семафор для ограничения одновременных headless BrowserWindow (максимум 3). Сужен CSP в `index.html`.
+- **Интерфейс, A11y и стабильность плеера (Фаза 3):** Устранены дубли функции `openActorModal` и CSS-селекторов. Добавлена защита горячих клавиш в `player.js` от срабатывания внутри полей ввода (`SELECT`/`contentEditable`), а также корректная очистка слушателей при `destroy()`. Существенно улучшена доступность (`a11y`): `role="dialog"`, `aria-modal`, поддержка `Esc`, управление вкладками через `tablist`/`aria-selected`, поддержка `:focus-visible`, `prefers-reduced-motion` и адаптивные `@media` стили под узкие окна. `hls.min.js` подключен с `defer`.
+- **Гигиена, CI/CD и Аудит (Фаза 4):** Добавлен шаг `npm audit --omit=dev` в `ci.yml`. Удалены временные и мусорные файлы (`pnpm-lock.yaml`, `sample_page.html`, `engine.js`, `scratch_*.js`). Обновлена версия в `package.json` до `1.13.0` и актуализирован бейдж в `README.md`.
+
+## Версия 1.12.4 (Исправления и стабилизация стабильных релизов)
+- **Технические обновления:** Синхронизация версий зависимостей, улучшение стабильности сборки `electron-builder` и устранение регрессий в работе провайдеров.
+
+## Версия 1.5.0
 - **Мультипровайдерная система каталогов:** Архитектура приложения переведена на модульную систему источников (провайдеров) в папке `src/providers/`. Теперь приложение способно работать сразу с несколькими онлайн-кинотеатрами и сайтами сериалов со своими каталогами и потоками.
 - **Подключение Seasonvar.ru:** Добавлен провайдер [seasonvar.js](src/providers/seasonvar.js) с поддержкой каталога свежих релизов, автопоиска сериалов через autocomplete API, парсинга страниц сезонов и серий, а также декодирования зашифрованных видеопотоков плеера Playerjs/Seasonvar.
 - **Вынос DoramaLand в отдельный провайдер:** Логика DoramaLand вынесена в изолированный модуль [doramaland.js](src/providers/doramaland.js).

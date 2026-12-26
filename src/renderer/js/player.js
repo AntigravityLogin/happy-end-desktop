@@ -471,9 +471,14 @@ class DoramaPlayer {
     });
 
     // Глобальные горячие клавиши для видеоплеера
-    window.addEventListener('keydown', (e) => {
-      // Игнорируем ввод в поле поиска
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    this.boundKeyHandler = (e) => {
+      // Игнорируем ввод в поле поиска, select или contentEditable
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ||
+        (document.activeElement && document.activeElement.isContentEditable)
+      )
+        return;
 
       const detailsView = document.getElementById('details-view');
       if (detailsView && detailsView.style.display === 'none') return;
@@ -516,7 +521,8 @@ class DoramaPlayer {
           this.playPrevEpisode();
           break;
       }
-    });
+    };
+    window.addEventListener('keydown', this.boundKeyHandler);
   }
 
   togglePlay() {

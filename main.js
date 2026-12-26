@@ -4,6 +4,10 @@ const { registerIpcHandlers } = require('./src/main/ipc');
 const updater = require('./src/main/updater');
 const { USER_AGENT: DEFAULT_CHROME_UA, SEC_CH_UA } = require('./src/shared/constants');
 const { isAllowedImageTarget } = require('./src/shared/cfimg-target');
+const { urlMatchesHosts } = require('./src/shared/hostname');
+
+// CDN, которым main подставляет фиксированные Referer/Origin (HTTP 410 на Electron UA)
+const CDN_HOSTS = ['interkh.com', 'datavex.ws', 'showvid.ws'];
 
 // Регистрируем кастомный протокол для проксирования изображений через persist-сессии Cloudflare
 protocol.registerSchemesAsPrivileged([
@@ -37,6 +41,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       webSecurity: true,
     },
     backgroundColor: '#0b0d14',
@@ -52,6 +57,13 @@ function createWindow() {
       console.error('Не удалось установить иконку Dock:', e);
     }
   }
+
+  // Новые окна запрещены; навигация — только на локальный index.html.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const indexUrl = `file://${path.join(__dirname, 'index.html')}`;
+    if (url !== indexUrl) event.preventDefault();
+  });
 
   // Настройка заголовков для CDN видеопотоков и проброс cookies из persist-сессий провайдеров (картинки/постеры)
   mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
@@ -70,7 +82,7 @@ function createWindow() {
       const requestHeaders = { ...details.requestHeaders };
       const url = details.url || '';
 
-      if (url.includes('interkh.com') || url.includes('datavex.ws') || url.includes('showvid.ws')) {
+      if (urlMatchesHosts(url, CDN_HOSTS)) {
         // CDN interkh.com отклоняет Electron User-Agent (HTTP 410) — подставляем стандартный Chrome UA и Referer
         requestHeaders['User-Agent'] = DEFAULT_CHROME_UA;
         requestHeaders['Referer'] = 'https://api.datavex.ws/';
@@ -79,7 +91,7 @@ function createWindow() {
         return;
       }
 
-      const isDoramy = url.includes('doramy.club');
+      const isDoramy = urlMatchesHosts(url, ['doramy.club']);
       const partition = isDoramy ? 'persist:doramyclub' : 'persist:kinogo';
       const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
 
@@ -103,12 +115,9 @@ function createWindow() {
     },
   );
 
-  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-    const responseHeaders = { ...details.responseHeaders };
-    responseHeaders['Access-Control-Allow-Origin'] = ['*'];
-    responseHeaders['Access-Control-Allow-Headers'] = ['*'];
-    callback({ responseHeaders });
-  });
+  // CORS *: убран со всех ответов. Локальному index.html (file://) доступ
+  // к cfimg:// и локальному mp4-прокси по-прежнему разрешает Electron для
+  // привилегированных схем/same-origin file, внешний ACAO:* не нужен.
 
   mainWindow.loadFile('index.html');
 }
@@ -120,7 +129,7 @@ app.whenReady().then(() => {
       const targetUrl = parsed.searchParams.get('url');
       if (!targetUrl || !isAllowedImageTarget(targetUrl)) return new Response('', { status: 400 });
 
-      const isDoramy = targetUrl.includes('doramy.club');
+      const isDoramy = urlMatchesHosts(targetUrl, ['doramy.club']);
       const partition = isDoramy ? 'persist:doramyclub' : 'persist:kinogo';
       const siteOrigin = isDoramy ? 'https://doramy.club' : 'https://kinogo.ec';
       const ses = session.fromPartition(partition);
