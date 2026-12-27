@@ -74,9 +74,7 @@ class AmdProvider extends BaseProvider {
   catalogUrl(category = 'new', page = 1) {
     const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
     if (category === 'all') {
-      return pageNum > 1
-        ? `${this.baseUrl}/ongoingi/page/${pageNum}/`
-        : `${this.baseUrl}/ongoingi/`;
+      return pageNum > 1 ? `${this.baseUrl}/ongoingi/page/${pageNum}/` : `${this.baseUrl}/ongoingi/`;
     }
     // 'new' и прочие категории — fallback на новые тайтлы
     return pageNum > 1 ? `${this.baseUrl}/page/${pageNum}/` : `${this.baseUrl}/`;
@@ -104,9 +102,7 @@ class AmdProvider extends BaseProvider {
     // Карточки листинга: .shortstory (DLE-классика), .ac-card, .fan-card (главная), .poster (ongoingi/поиск)
     $('.shortstory, .ac-card, .fan-card, .poster').each((i, el) => {
       const $el = $(el);
-      const linkEl = $el.is('a')
-        ? $el
-        : $el.find('a.ac-card__title-link, a.fan-card, h2 a, h3 a, a').first();
+      const linkEl = $el.is('a') ? $el : $el.find('a.ac-card__title-link, a.fan-card, h2 a, h3 a, a').first();
       const title =
         $el.find('.fan-card__title').first().text().trim().replace(/\s+/g, ' ') ||
         $el.find('.poster__title').first().text().trim().replace(/\s+/g, ' ') ||
@@ -124,10 +120,7 @@ class AmdProvider extends BaseProvider {
         const $el = $(el);
         const href = $el.attr('href') || '';
         if (!TITLE_PAGE_RE.test(href)) return;
-        if (
-          $el.closest('header, footer, nav, .last-reviews-block, .comments, [class*="review"]').length
-        )
-          return;
+        if ($el.closest('header, footer, nav, .last-reviews-block, .comments, [class*="review"]').length) return;
         const title =
           $el.find('.fan-card__title').first().text().trim().replace(/\s+/g, ' ') ||
           $el.text().trim().replace(/\s+/g, ' ') ||
@@ -195,7 +188,9 @@ class AmdProvider extends BaseProvider {
   }
 
   extractKodikUrl($) {
-    const iframe = $('iframe.amd-kodik-iframe, iframe[src*="kodikplayer.com"], iframe[data-src*="kodikplayer.com"]').first();
+    const iframe = $(
+      'iframe.amd-kodik-iframe, iframe[src*="kodikplayer.com"], iframe[data-src*="kodikplayer.com"]',
+    ).first();
     const src = iframe.attr('data-src') || iframe.attr('src') || '';
     return src ? this.normalizeUrl(src) : '';
   }
@@ -214,8 +209,7 @@ class AmdProvider extends BaseProvider {
       '';
     poster = poster && !poster.startsWith('data:') ? this.normalizeUrl(poster) : FALLBACK_POSTER;
 
-    let description =
-      $('#amd-desc').text().trim() || $('meta[name="description"]').attr('content') || '';
+    let description = $('#amd-desc').text().trim() || $('meta[name="description"]').attr('content') || '';
     description = description.replace(/\s+/g, ' ').trim();
 
     // Жанры из .amd-tags; баг шаблона {worldart_tags} отфильтровываем

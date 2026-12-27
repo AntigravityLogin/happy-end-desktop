@@ -442,7 +442,6 @@ class BaseProvider {
     }
     return streamUrl;
   }
-
 }
 
 module.exports = BaseProvider;

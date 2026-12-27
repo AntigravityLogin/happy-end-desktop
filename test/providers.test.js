@@ -214,7 +214,10 @@ test('amd: getDetails — h1, og:image poster, #amd-desc схлопнут, actor
   assert.match(details.description, /Описание тайтла с лишними пробелами/);
   assert.deepEqual(details.actors, []);
   assert.equal(details.episodes.length, 3);
-  assert.ok(!JSON.stringify(details).includes('{worldart_tags}'), 'баг шаблона {worldart_tags} не должен течь в результат');
+  assert.ok(
+    !JSON.stringify(details).includes('{worldart_tags}'),
+    'баг шаблона {worldart_tags} не должен течь в результат',
+  );
 });
 
 test('amd: getDetails Kodik-fallback — одна серия-заглушка, если data-vlnk пуст, а kodik iframe есть', async (t) => {
@@ -268,10 +271,7 @@ test('amd: getStream aser.pro — достаёт .m3u8 из embed-страниц
 });
 
 test('amd: search отклоняет запрос короче 3 символов с понятной ошибкой', async () => {
-  await assert.rejects(
-    () => new (loadAmdProvider())().search('ab'),
-    /3|25|символ|коротк/i,
-  );
+  await assert.rejects(() => new (loadAmdProvider())().search('ab'), /3|25|символ|коротк/i);
 });
 
 test('amd: провайдер зарегистрирован — resolveProviderForUrl(amd.online).id === amd (до интеграции ожидаемо красное)', () => {
@@ -298,5 +298,8 @@ test('amd регрессия #13: parseCatalogItems парсит реальны�
 test('amd регрессия #11/#12: parseEpisodes дедупит продублированные #elementb по data-vid', () => {
   const dup = `<div id="elementb"><a data-vid="1" data-vlnk="https://aser.pro/vod/111" href="https://amd.online/x/episode/1/seriya-onlayn.html">1</a><a data-vid="1" data-vlnk="https://aser.pro/vod/111" href="https://amd.online/x/episode/1/seriya-onlayn.html">1</a><a data-vid="2" data-vlnk="https://aser.pro/vod/222" href="https://amd.online/x/episode/2/seriya-onlayn.html">2</a></div>`;
   const eps = new (loadAmdProvider())().parseEpisodes(dup, AMD_DETAILS_URL);
-  assert.deepEqual(eps.map((e) => e.link), ['https://aser.pro/vod/111', 'https://aser.pro/vod/222']);
+  assert.deepEqual(
+    eps.map((e) => e.link),
+    ['https://aser.pro/vod/111', 'https://aser.pro/vod/222'],
+  );
 });
