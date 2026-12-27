@@ -890,12 +890,35 @@ async function applyDoramyCookie() {
 }
 
 // Инициализация при старте
+async function initProviderSelect() {
+  const select = document.getElementById('provider-select');
+  if (!select) return;
+  try {
+    const res = await window.api.getProviders();
+    const providers = res && res.success ? res.providers : null;
+    if (Array.isArray(providers) && providers.length > 0) {
+      const known = new Set([...select.options].map((o) => o.value));
+      for (const p of providers) {
+        if (!known.has(p.id)) {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.name;
+          select.appendChild(opt);
+        }
+      }
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  if (![...select.options].some((o) => o.value === currentProvider)) {
+    currentProvider = 'seasonvar';
+  }
+  select.value = currentProvider;
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
   await window.Storage.init();
-  const select = document.getElementById('provider-select');
-  if (select) {
-    select.value = currentProvider;
-  }
+  await initProviderSelect();
   initPlayer();
   loadCatalog('new');
   loadAppVersion();

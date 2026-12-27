@@ -23,6 +23,14 @@ test('resolvePosterUrl: doramy/kinogo идут через cfimg, остальн�
   assert.equal(resolvePosterUrl(''), '');
 });
 
+test('provider-select: amd (AniMedia) есть в index.html, app.js догружает провайдеров из IPC', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /<option value="amd">[^<]*AniMedia/);
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/js/app.js'), 'utf8');
+  assert.match(appJs, /window\.api\.getProviders\(\)/);
+  assert.match(appJs, /function initProviderSelect/);
+});
+
 test('app.js не дублирует formatTime/createCard (единственное определение — components.js)', () => {
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/js/app.js'), 'utf8');
   assert.doesNotMatch(appJs, /^function formatTime\(/m);

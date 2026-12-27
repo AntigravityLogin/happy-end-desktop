@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.14.1-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.14.2-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -700,6 +700,11 @@ happy-end-desktop/
 ## Версия 1.5.1 (Прямая загрузка обложек для Seasonvar)
 - **Исправление постеров Seasonvar:** Для каждого сериала из каталога, поиска и детальной страницы теперь извлекается числовой `serialId` и формируется прямая ссылка на оригинальный CDN постеров Seasonvar (`https://cdn.svstat.net/oblojka/{serialId}.jpg`).
 - **Корректные названия и fallback:** Исправлено отображение названий в ленте обновлений и добавлены надежные fallback-заглушки при отсутствии обложки.
+
+## Версия 1.14.2 (2026-12-27) — AniMedia (amd.online) в выборе источника
+- **Исправление UI (`index.html`, `src/renderer/js/app.js`):** Провайдер `amd` был зарегистрирован в main-процессе, но отсутствовал в захардкоженном списке `#provider-select`. Добавлена опция `AniMedia — amd.online (Аниме)`, а `initProviderSelect()` теперь догружает недостающие провайдеры из IPC `get-providers` и сбрасывает невалидный сохранённый выбор на `seasonvar`.
+- **Тесты (`test/components.test.js`):** Добавлена регрессия на наличие `amd` в `#provider-select`; всего тестов — 78.
+- **Версионирование:** Версия обновлена до `1.14.2` в `package.json`, `package-lock.json` и бейдже `README.md`.
 
 ## Версия 1.14.1 (2026-12-27) — Форматирование Prettier и публикация артефактов релиза
 - **Исправление CI (`format:check`):** Приведены к правилам Prettier файлы `src/providers/amd.js`, `src/providers/base-provider.js` и `test/providers.test.js` (без изменения логики).
