@@ -89,11 +89,16 @@ class DoramaStreamExtractor {
     }
 
     iframeUrl = iframeUrl.replace(/&amp;/g, '&');
-    const fullIframeUrl = iframeUrl.startsWith('http')
-      ? iframeUrl
-      : iframeUrl.startsWith('//')
-        ? 'https:' + iframeUrl
-        : 'https://' + iframeUrl;
+    let fullIframeUrl;
+    if (iframeUrl.startsWith('http://') || iframeUrl.startsWith('https://')) {
+      fullIframeUrl = iframeUrl;
+    } else if (iframeUrl.startsWith('//')) {
+      fullIframeUrl = 'https:' + iframeUrl;
+    } else if (iframeUrl.startsWith('/')) {
+      fullIframeUrl = new URL(iframeUrl, seriesUrl).toString();
+    } else {
+      fullIframeUrl = 'https://' + iframeUrl;
+    }
 
     // 2. Запрос HTML фрейма плеера с корректным заголовком Referer и повторными попытками
     const playerRes = await this.fetchWithTimeout(fullIframeUrl, {

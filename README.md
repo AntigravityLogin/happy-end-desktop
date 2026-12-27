@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.13.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.13.1-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -697,6 +697,12 @@ happy-end-desktop/
 ## Версия 1.5.1 (Прямая загрузка обложек для Seasonvar)
 - **Исправление постеров Seasonvar:** Для каждого сериала из каталога, поиска и детальной страницы теперь извлекается числовой `serialId` и формируется прямая ссылка на оригинальный CDN постеров Seasonvar (`https://cdn.svstat.net/oblojka/{serialId}.jpg`).
 - **Корректные названия и fallback:** Исправлено отображение названий в ленте обновлений и добавлены надежные fallback-заглушки при отсутствии обложки.
+
+## Версия 1.13.1 (2026-12-27) — Исправление извлечения видеопотока DoramyClub (зеркала Kodik)
+- **Исправление `DoramyClubProvider` (`src/providers/doramyclub.js`):** Расширен список доменов плеера Kodik (`KODIK_HOSTS`: `kodik.info`, `kodikplayer.com`, `kodik.cc`, `kodik.biz`, `kodik.online`, `kodik.tv`). Ранее после перехода с `includes('kodik')` на строгую проверку hostname остался только `kodik.info`, из-за чего актуальные ссылки серий на `kodikplayer.com` попадали в `DoramaStreamExtractor` и падали с ошибкой `fetch failed` при попытке загрузить относительный скрипт `/assets/js/app.player_single...js` как `https://assets/...`.
+- **Нормализация относительных путей в `DoramaStreamExtractor` (`extractor.js`):** Пути вида `/...` теперь резолвятся относительно `seriesUrl` через `new URL(iframeUrl, seriesUrl)`, а не превращаются в `https://...`.
+- **Тесты (`test/providers.test.js`):** Добавлен тест проверки маршрутизации зеркал Kodik (`kodikplayer.com`, поддомены и др.) в `extractKodikStreamViaElectron`.
+- **Версионирование:** Версия обновлена до `1.13.1` в `package.json`.
 
 ## Версия 1.13.0 (2026-12-26) — Фазы 1-4: Безопасность Electron, Надёжность Провайдеров, Улучшение UI/A11y, Аудит и Релиз
 - **Безопасность главного процесса (Фаза 1):** Удалено небезопасное выполнение динамического JS через `vm.runInNewContext` в `doramyclub.js`, заменено безопасным рекурсивным парсером литеральных массивов строк `parseStringArrayLiteral()`. В `ipc.js` добавлена строгая проверка отправителя (`assertSender`), валидация типов параметров IPC и whitelist публичных HTTPS-URL (`src/shared/stream-url.js`), блокирующий приватные сети, loopback и SSRF. В `main.js` включены `sandbox:true`, `setWindowOpenHandler` с дефолтным запретом новых окон, ограничение `will-navigate` и удалены опасные глобальные заголовки `ACAO: *`.

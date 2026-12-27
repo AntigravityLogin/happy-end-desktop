@@ -8,6 +8,7 @@ const { getProviderUserAgent, saveProviderUserAgent } = require('../shared/provi
 
 const BASE_URL = 'https://doramy.club';
 const ELECTRON_PARTITION = 'persist:doramyclub';
+const KODIK_HOSTS = ['kodik.info', 'kodikplayer.com', 'kodik.cc', 'kodik.biz', 'kodik.online', 'kodik.tv'];
 const streamExtractor = new DoramaStreamExtractor({ timeout: 30000 });
 
 class DoramyClubProvider extends BaseProvider {
@@ -577,10 +578,14 @@ class DoramyClubProvider extends BaseProvider {
     if (episodes.length === 0) {
       $('iframe').each((i, el) => {
         let epLink = $(el).attr('src') || $(el).attr('data-src') || '';
-        if (epLink && (hostMatches(epLink, 'kodik.info') || epLink.includes('/player') || epLink.includes('/embed'))) {
+        const normLink = epLink ? this.normalizeUrl(epLink) : '';
+        if (
+          normLink &&
+          (urlMatchesHosts(normLink, KODIK_HOSTS) || normLink.includes('/player') || normLink.includes('/embed'))
+        ) {
           episodes.push({
             title: `Плеер ${episodes.length + 1}`,
-            link: this.normalizeUrl(epLink),
+            link: normLink,
             doramaUrl: url,
           });
         }
@@ -626,7 +631,7 @@ class DoramyClubProvider extends BaseProvider {
     }
 
     // Если ссылка ведёт на Kodik — извлекаем .m3u8 через headless Electron
-    if (urlMatchesHosts(targetUrl, ['kodik.info'])) {
+    if (urlMatchesHosts(targetUrl, KODIK_HOSTS)) {
       return await this.extractKodikStreamViaElectron(targetUrl, refererUrl);
     }
 
@@ -634,7 +639,7 @@ class DoramyClubProvider extends BaseProvider {
     if (urlMatchesHosts(targetUrl, ['doramy.club'])) {
       const html = await this.fetchHtmlViaElectron(targetUrl);
       const uvkEpisodes = this.parseUvkEpisodes(html, targetUrl);
-      if (uvkEpisodes.length > 0 && urlMatchesHosts(uvkEpisodes[0].link, ['kodik.info'])) {
+      if (uvkEpisodes.length > 0 && urlMatchesHosts(uvkEpisodes[0].link, KODIK_HOSTS)) {
         return await this.extractKodikStreamViaElectron(uvkEpisodes[0].link, targetUrl);
       }
       const $ = cheerio.load(html);

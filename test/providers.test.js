@@ -122,3 +122,24 @@ test('matchesUrl не матчится на подстроку в пути ил�
   assert.equal(kinogo.matchesUrl('https://kinogo.ec.evil.example/x'), false);
   assert.equal(kinogo.matchesUrl('https://kinogo.ec/x'), true);
 });
+
+test('doramyclub: getStream направляет kodikplayer.com и другие зеркала Kodik в extractKodikStreamViaElectron', async () => {
+  const provider = new DoramyClubProvider();
+  const captured = [];
+  provider.extractKodikStreamViaElectron = async (url) => {
+    captured.push(url);
+    return 'https://cdn.example/master.m3u8';
+  };
+  for (const host of ['kodikplayer.com', 'kodik.info', 'kodik.cc', 'kodik.biz', 'kodik.online', 'kodik.tv']) {
+    const out = await provider.getStream({
+      link: `https://${host}/seria/123/abc/720p`,
+      doramaUrl: 'https://doramy.club/x.html',
+    });
+    assert.equal(out, 'https://cdn.example/master.m3u8');
+  }
+  assert.equal(captured.length, 6);
+  // sub.kodikplayer.com — тоже подходит, подстрока в query — нет
+  const sub = await provider.getStream({ link: '//sub.kodikplayer.com/seria/1/a/720p' });
+  assert.equal(sub, 'https://cdn.example/master.m3u8');
+  assert.equal(captured[6], 'https://sub.kodikplayer.com/seria/1/a/720p');
+});
