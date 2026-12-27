@@ -1,4 +1,4 @@
-// Базовый класс провайдера: общий fetch с таймаутом/ретраями, headless BrowserWindow,
+// Базовый класс провайдера: общий fetch с таймаутом/ретраями, headless BrowserWindow, перехват Kodik HLS,
 // stealth-инжекты и единый User-Agent. Провайдеры больше не копируют эту логику по отдельности:
 // правка в одном месте применяется сразу ко всем (doramyclub, kinogo и будущим).
 const { USER_AGENT, CHROME_MAJOR, secChUaFor } = require('../shared/constants');
@@ -335,6 +335,114 @@ class BaseProvider {
       win.loadURL(url, loadOptions).catch((err) => finish(reject, err));
     });
   }
+
+  // Перехват реального .m3u8 потока из iframe Kodik через headless Electron BrowserWindow
+  async extractKodikStreamViaElectron(kodikUrl, refererUrl) {
+    const httpReferrer = refererUrl || `${this.baseUrl}/`;
+    return new Promise((resolve, reject) => {
+      let win = this.createWindow({ partition: 'kodik-extractor' });
+
+      let finished = false;
+      const cleanup = () => {
+        if (win) {
+          try {
+            win.close();
+          } catch (e) {}
+          win = null;
+        }
+      };
+
+      const timeout = setTimeout(() => {
+        if (!finished) {
+          finished = true;
+          cleanup();
+          reject(new Error('Таймаут извлечения видеопотока из Kodik'));
+        }
+      }, 25000);
+
+      const webRequest = win.webContents.session.webRequest;
+      const beforeRequestListener = (details, callback) => {
+        const u = details.url;
+        if (!finished && (u.includes('.m3u8') || u.includes('.mp4:'))) {
+          finished = true;
+          clearTimeout(timeout);
+          try {
+            webRequest.onBeforeRequest(null);
+          } catch (e) {}
+          this.pickHighestQualityUrl(u)
+            .then((bestUrl) => {
+              setTimeout(cleanup, 50);
+              resolve(bestUrl);
+            })
+            .catch(() => {
+              setTimeout(cleanup, 50);
+              resolve(u);
+            });
+        }
+        callback({});
+      };
+      webRequest.onBeforeRequest(beforeRequestListener);
+
+      win.webContents.on('did-finish-load', async () => {
+        if (finished) return;
+        try {
+          await new Promise((r) => setTimeout(r, 1000));
+          if (finished || !win) return;
+          await win.webContents
+            .executeJavaScript(
+              `
+            const btn = document.querySelector('.play_button, .vjs-big-play-button, button, #play');
+            if (btn) btn.click();
+          `,
+            )
+            .catch(() => {});
+        } catch (e) {}
+      });
+
+      win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame || finished) return;
+        if (errorCode === -3 || errorCode === -2) return;
+        finished = true;
+        clearTimeout(timeout);
+        try {
+          webRequest.onBeforeRequest(null);
+        } catch (e) {}
+        cleanup();
+        reject(new Error(`Ошибка загрузки плеера Kodik: ${errorDescription} (${errorCode})`));
+      });
+
+      win.loadURL(kodikUrl, { httpReferrer }).catch((err) => {
+        if (!finished && err && err.code !== 'ERR_ABORTED' && err.code !== 'ERR_FAILED') {
+          finished = true;
+          clearTimeout(timeout);
+          try {
+            webRequest.onBeforeRequest(null);
+          } catch (e) {}
+          cleanup();
+          reject(err);
+        }
+      });
+    });
+  }
+
+  // Проверяем доступные качества на CDN (1080 -> 720 -> 480 -> 360) и возвращаем максимальное
+  async pickHighestQualityUrl(streamUrl) {
+    if (!/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i.test(streamUrl)) {
+      return streamUrl;
+    }
+    const candidates = ['1080', '720', '480', '360'];
+    for (const q of candidates) {
+      const candidateUrl = streamUrl.replace(/\/(360|480|720|1080)(\.mp4:hls:manifest\.m3u8)/i, `/${q}$2`);
+      try {
+        const res = await this.fetchWithRetry(candidateUrl, { method: 'HEAD' }, { timeoutMs: 3000, retries: 1 });
+        if (res.ok) {
+          return candidateUrl;
+        }
+      } catch (e) {}
+    }
+    return streamUrl;
+  }
+
 }
 
 module.exports = BaseProvider;

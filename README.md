@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.13.1-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.14.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -38,7 +38,7 @@
 
 | Фича | Описание |
 | :--- | :--- |
-| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`, `Kinogo`) прямо из шапки приложения |
+| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`, `Kinogo`, `AniMedia`) прямо из шапки приложения |
 | ⚡ **Многопоточный видеодвижок** | Кастомный `ParallelHlsFragmentLoader` для HLS-потоков и локальный `Mp4ProxyServer` для прямых MP4-файлов |
 | 📥 **Гибкие режимы предзагрузки** | Потоковый режим (**6 потоков**) или турбо-предзагрузка всей серии в фоне (**5x / 10x / 20x / 50x**) |
 | 🎞️ **Выбор качества и автовозобновление** | Переключение `1080p / 720p / 480p / 360p` на лету + автоматическое продолжение с сохранённого таймкода |
@@ -59,6 +59,7 @@
 | **Seasonvar** | [`src/providers/seasonvar.js`](src/providers/seasonvar.js) | Сериалы | Каталог обновлений, autocomplete-поиск, декодирование плейлистов, MP4 через `Mp4ProxyServer` |
 | **DoramyClub** | [`src/providers/doramyclub.js`](src/providers/doramyclub.js) | Дорамы | Headless `BrowserWindow` для прохождения защиты, извлечение Kodik HLS (`1080p/720p/480p/360p`), **актеры с фото/ролями и фильмографией** |
 | **Kinogo** | [`src/providers/kinogo.js`](src/providers/kinogo.js) | Фильмы и сериалы | Парсинг каталога и DLE-поиска `kinogo.ec`, извлечение HLS-потоков фильмов и сериалов (все сезоны/серии) из плеера `datavex.ws` |
+| **AniMedia** | [`src/providers/amd.js`](src/providers/amd.js) | Аниме/дунхуа | SSR DLE каталог `amd.online`, HLS из `aser.pro` (дубляж AniMedia, включая 4K), fallback на Kodik, POST-поиск |
 
 ---
 
@@ -201,7 +202,9 @@ happy-end-desktop/
 │   │   ├── index.js            # ProviderManager (регистрация и переключение источников)
 │   │   ├── doramaland.js       # Провайдер DoramaLand
 │   │   ├── seasonvar.js        # Провайдер Seasonvar
-│   │   └── doramyclub.js       # Провайдер DoramyClub + Kodik HLS extractor
+│   │   ├── doramyclub.js       # Провайдер DoramyClub + Kodik HLS extractor
+│   │   ├── kinogo.js           # Провайдер Kinogo
+│   │   └── amd.js              # Провайдер AniMedia (amd.online, aser.pro HLS, Kodik fallback)
 │   └── renderer/
 │       ├── css/style.css       # Тёмная тема (Glassmorphism), скелетоны, плеер, Lightbox
 │       ├── js/app.js           # Контроллер каталога, бесконечного скролла, поиска и настроек
@@ -697,6 +700,12 @@ happy-end-desktop/
 ## Версия 1.5.1 (Прямая загрузка обложек для Seasonvar)
 - **Исправление постеров Seasonvar:** Для каждого сериала из каталога, поиска и детальной страницы теперь извлекается числовой `serialId` и формируется прямая ссылка на оригинальный CDN постеров Seasonvar (`https://cdn.svstat.net/oblojka/{serialId}.jpg`).
 - **Корректные названия и fallback:** Исправлено отображение названий в ленте обновлений и добавлены надежные fallback-заглушки при отсутствии обложки.
+
+## Версия 1.14.0 (2026-12-27) — Новый провайдер AniMedia (amd.online)
+- **Новый провайдер `AniMediaProvider` (`src/providers/amd.js`):** Добавлен источник `amd.online` — SSR DLE каталог аниме/дунхуа, POST-поиск, извлечение HLS-потоков из плеера `aser.pro` (дубляж AniMedia, включая 4K) с fallback на Kodik.
+- **Рефакторинг Kodik (`src/providers/base-provider.js`):** Извлечение Kodik HLS (`extractKodikStreamViaElectron`) вынесено в `BaseProvider` для переиспользования провайдерами — поведение для существующих источников не изменилось.
+- **Тесты (`test/providers.test.js`):** Добавлены тесты провайдера AniMedia и фикстуры `test/fixtures/amd-catalog.html`, `test/fixtures/amd-details.html`. Всего тестов: 77, все проходят.
+- **Версионирование:** Версия обновлена до `1.14.0` в `package.json` и `package-lock.json`, бейдж в `README.md` актуализирован.
 
 ## Версия 1.13.1 (2026-12-27) — Исправление извлечения видеопотока DoramyClub (зеркала Kodik)
 - **Исправление `DoramyClubProvider` (`src/providers/doramyclub.js`):** Расширен список доменов плеера Kodik (`KODIK_HOSTS`: `kodik.info`, `kodikplayer.com`, `kodik.cc`, `kodik.biz`, `kodik.online`, `kodik.tv`). Ранее после перехода с `includes('kodik')` на строгую проверку hostname остался только `kodik.info`, из-за чего актуальные ссылки серий на `kodikplayer.com` попадали в `DoramaStreamExtractor` и падали с ошибкой `fetch failed` при попытке загрузить относительный скрипт `/assets/js/app.player_single...js` как `https://assets/...`.
