@@ -6,7 +6,7 @@
 
 **Единое современное пространство для просмотра любимых дорам и сериалов без рекламы, трекеров и подписок**
 
-[![Version](https://img.shields.io/badge/version-1.14.2-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
+[![Version](https://img.shields.io/badge/version-1.15.0-6366f1?style=for-the-badge&logo=semanticrelease&logoColor=white)](package.json)
 [![Releases](https://img.shields.io/badge/Releases-Download-10b981?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AntigravityLogin/happy-end-desktop/releases)
 [![Electron](https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![HLS.js](https://img.shields.io/badge/HLS.js-1.7.5-a855f7?style=for-the-badge&logo=video&logoColor=white)](https://github.com/video-dev/hls.js/)
@@ -38,7 +38,7 @@
 
 | Фича | Описание |
 | :--- | :--- |
-| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`, `Kinogo`, `AniMedia`) прямо из шапки приложения |
+| 🎬 **Мультипровайдерный каталог** | Мгновенное переключение между источниками (`DoramaLand`, `Seasonvar`, `DoramyClub`, `Kinogo`, `AniMedia`, `Doramalive`) прямо из шапки приложения |
 | ⚡ **Многопоточный видеодвижок** | Кастомный `ParallelHlsFragmentLoader` для HLS-потоков и локальный `Mp4ProxyServer` для прямых MP4-файлов |
 | 📥 **Гибкие режимы предзагрузки** | Потоковый режим (**6 потоков**) или турбо-предзагрузка всей серии в фоне (**5x / 10x / 20x / 50x**) |
 | 🎞️ **Выбор качества и автовозобновление** | Переключение `1080p / 720p / 480p / 360p` на лету + автоматическое продолжение с сохранённого таймкода |
@@ -60,6 +60,7 @@
 | **DoramyClub** | [`src/providers/doramyclub.js`](src/providers/doramyclub.js) | Дорамы | Headless `BrowserWindow` для прохождения защиты, извлечение Kodik HLS (`1080p/720p/480p/360p`), **актеры с фото/ролями и фильмографией** |
 | **Kinogo** | [`src/providers/kinogo.js`](src/providers/kinogo.js) | Фильмы и сериалы | Парсинг каталога и DLE-поиска `kinogo.ec`, извлечение HLS-потоков фильмов и сериалов (все сезоны/серии) из плеера `datavex.ws` |
 | **AniMedia** | [`src/providers/amd.js`](src/providers/amd.js) | Аниме/дунхуа | SSR DLE каталог `amd.online`, HLS из `aser.pro` (дубляж AniMedia, включая 4K), fallback на Kodik, POST-поиск |
+| **Doramalive** | [`src/providers/doramalive.js`](src/providers/doramalive.js) | Дорамы | SSR DLE каталог `ru.doramalivep.ru` (`/ongoings/`, `/serials/`), прямой HLS через CDNVideoHub API (144p–1080p) с fallback на Kodik, POST-поиск |
 
 ---
 
@@ -700,6 +701,13 @@ happy-end-desktop/
 ## Версия 1.5.1 (Прямая загрузка обложек для Seasonvar)
 - **Исправление постеров Seasonvar:** Для каждого сериала из каталога, поиска и детальной страницы теперь извлекается числовой `serialId` и формируется прямая ссылка на оригинальный CDN постеров Seasonvar (`https://cdn.svstat.net/oblojka/{serialId}.jpg`).
 - **Корректные названия и fallback:** Исправлено отображение названий в ленте обновлений и добавлены надежные fallback-заглушки при отсутствии обложки.
+
+## Версия 1.15.0 (2027-01-02) — Новый провайдер Doramalive (ru.doramalivep.ru)
+- **Новый провайдер `DoramaliveProvider` (`src/providers/doramalive.js`):** Добавлен источник `ru.doramalivep.ru` — SSR DLE каталог новинок (`/ongoings/`) и всех сериалов (`/serials/`) с пагинацией, POST-поиск, нормализация URL серий (`/{ep}-seriya.html` → `.html`), загрузка кадров и описания.
+- **Видеопотоки:** Основной путь — прямой JSON API CDNVideoHub (`plapi.cdnvideohub.com/api/v1/player/sv/playlist` и `/video/{vkId}`) с ленивым получением `sources.hlsUrl` (144p–1080p) при запуске серии и дедупликацией `(season, episode)` с приоритетом озвучки над субтитрами. При отсутствии/сбое CDNVideoHub используется fallback на страницы серий (`.eps-row`) и Kodik через `BaseProvider.extractKodikStreamViaElectron`. Для тайтлов только с Alloha возвращается явная ошибка.
+- **Интеграция (`src/providers/index.js`, `index.html`):** Провайдер зарегистрирован в `ProviderManager` и добавлен в `#provider-select`.
+- **Тесты (`test/providers.test.js`, `test/components.test.js`, `test/fixtures/doramalive-*.html`):** Добавлены 6 unit-тестов провайдера и проверка опции в `#provider-select` (всего 85 тестов).
+- **Версионирование:** Версия обновлена до `1.15.0` в `package.json`, `package-lock.json` и бейдже `README.md`.
 
 ## Версия 1.14.2 (2026-12-27) — AniMedia (amd.online) в выборе источника
 - **Исправление UI (`index.html`, `src/renderer/js/app.js`):** Провайдер `amd` был зарегистрирован в main-процессе, но отсутствовал в захардкоженном списке `#provider-select`. Добавлена опция `AniMedia — amd.online (Аниме)`, а `initProviderSelect()` теперь догружает недостающие провайдеры из IPC `get-providers` и сбрасывает невалидный сохранённый выбор на `seasonvar`.

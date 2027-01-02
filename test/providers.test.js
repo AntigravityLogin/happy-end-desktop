@@ -303,3 +303,149 @@ test('amd регрессия #11/#12: parseEpisodes дедупит продуб�
     ['https://aser.pro/vod/111', 'https://aser.pro/vod/222'],
   );
 });
+
+// --- doramalive (ru.doramalivep.ru) ---
+
+const DoramaliveProvider = require('../src/providers/doramalive');
+const DORAMALIVE_DETAILS_URL =
+  'https://ru.doramalivep.ru/59627-besserdechnaja-vanthong-2026-dorama-smotret-online.html';
+
+test('doramalive: catalogUrl маппит new→/ongoings/, all→/serials/ и пагинацию', () => {
+  const provider = new DoramaliveProvider();
+  assert.equal(provider.catalogUrl('new', 1), 'https://ru.doramalivep.ru/ongoings/');
+  assert.equal(provider.catalogUrl('new', 2), 'https://ru.doramalivep.ru/ongoings/page/2/');
+  assert.equal(provider.catalogUrl('all', 1), 'https://ru.doramalivep.ru/serials/');
+  assert.equal(provider.catalogUrl('all', 3), 'https://ru.doramalivep.ru/serials/page/3/');
+  assert.equal(provider.catalogUrl('other', 2), 'https://ru.doramalivep.ru/ongoings/page/2/');
+});
+
+test('doramalive: parseCatalogItems нормализует URL серий, дедупит и заменяет data:-постер на fallback', () => {
+  const items = new DoramaliveProvider().parseCatalogItems(fixture('doramalive-catalog.html'));
+  assert.equal(items.length, 2);
+  assert.deepEqual(items[0], {
+    title: 'Бессердечная Вантхонг',
+    link: DORAMALIVE_DETAILS_URL,
+    poster: 'https://ru.doramalivep.ru/uploads/posts/2026-11/p_f1883d330b6e.jpg',
+  });
+  assert.equal(items[1].title, 'Гоблин');
+  assert.equal(items[1].link, 'https://ru.doramalivep.ru/49264-goblin-2016-dorama-smotret-online.html');
+  assert.match(items[1].poster, /^https:\/\/images\.unsplash\.com\//);
+});
+
+test('doramalive: getDetails собирает CVH-серии с приоритетом озвучки над субтитрами', async (t) => {
+  const html = fixture('doramalive-details.html');
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('plapi.cdnvideohub.com/api/v1/player/sv/playlist')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          titleName: 'Бессердечная Вантхонг',
+          isSerial: true,
+          items: [
+            { vkId: '101', voiceStudio: 'Red Tail', voiceType: 'Субтитры', season: 1, episode: 2 },
+            { vkId: '102', voiceStudio: 'Red Tail', voiceType: 'Многоголосый', season: 1, episode: 2 },
+            { vkId: '100', voiceStudio: 'Light Breeze', voiceType: 'Многоголосый', season: 1, episode: 1 },
+          ],
+        }),
+      };
+    }
+    return { ok: true, status: 200, text: async () => html };
+  };
+
+  const details = await new DoramaliveProvider().getDetails(DORAMALIVE_DETAILS_URL);
+  assert.equal(details.success, true);
+  assert.equal(details.poster, 'https://ru.doramalivep.ru/uploads/posts/2026-11/p_f1883d330b6e.jpg');
+  assert.equal(details.description, 'История о Вантхонг.');
+  assert.deepEqual(details.frames, [
+    'https://ru.doramalivep.ru/uploads/posts/2026-11/shot1.jpg',
+    'https://ru.doramalivep.ru/uploads/posts/2026-11/shot2.jpg',
+  ]);
+  assert.equal(details.episodes.length, 2);
+  assert.equal(details.episodes[0].cvhVkId, '100');
+  assert.equal(details.episodes[1].cvhVkId, '102');
+  assert.equal(details.episodes[1].voiceType, 'Многоголосый');
+  assert.equal(
+    details.episodes[1].episodePageUrl,
+    'https://ru.doramalivep.ru/59627-besserdechnaja-vanthong-2026-dorama-smotret-online/2-seriya.html',
+  );
+});
+
+test('doramalive: getDetails падает обратно на .eps-row при ошибке CVH', async (t) => {
+  const html = fixture('doramalive-details.html');
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('plapi.cdnvideohub.com')) {
+      return { ok: false, status: 503, json: async () => ({}) };
+    }
+    return { ok: true, status: 200, text: async () => html };
+  };
+
+  const details = await new DoramaliveProvider().getDetails(DORAMALIVE_DETAILS_URL);
+  assert.deepEqual(
+    details.episodes.map((e) => e.number),
+    [1, 2],
+  );
+  assert.equal(
+    details.episodes[0].link,
+    'https://ru.doramalivep.ru/59627-besserdechnaja-vanthong-2026-dorama-smotret-online/1-seriya.html',
+  );
+});
+
+test('doramalive: getStream — CVH hlsUrl, прямой m3u8, страница серии→Kodik и ошибка для Alloha', async (t) => {
+  const provider = new DoramaliveProvider();
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  assert.equal(await provider.getStream({ link: 'https://cdn.example/x.m3u8' }), 'https://cdn.example/x.m3u8');
+
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/video/102')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'STATUS_OK', sources: { hlsUrl: 'https://vd.okcdn.ru/video.m3u8?sig=1' } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        '<div class="ep-pane" data-kind="kodik"><iframe data-src="//kodikplayer.com/serial/1/abc/720p?season=1&episode=1"></iframe></div>',
+    };
+  };
+
+  assert.equal(await provider.getStream({ cvhVkId: '102' }), 'https://vd.okcdn.ru/video.m3u8?sig=1');
+
+  const captured = [];
+  provider.extractKodikStreamViaElectron = async (u, ref) => {
+    captured.push([u, ref]);
+    return 'https://cdn.example/kodik.m3u8';
+  };
+  const epUrl = 'https://ru.doramalivep.ru/49264-goblin-2016-dorama-smotret-online/1-seriya.html';
+  assert.equal(await provider.getStream({ link: epUrl }), 'https://cdn.example/kodik.m3u8');
+  assert.equal(captured[0][0], 'https://kodikplayer.com/serial/1/abc/720p?season=1&episode=1');
+
+  await assert.rejects(
+    () => provider.getStream({ link: 'https://aerobics-as.standoffyc.com/?token_movie=123&token=456' }),
+    /Alloha/i,
+  );
+});
+
+test('doramalive: matchesUrl и resolveProviderForUrl работают строго по hostname', () => {
+  const provider = new DoramaliveProvider();
+  assert.equal(provider.matchesUrl(DORAMALIVE_DETAILS_URL), true);
+  assert.equal(provider.matchesUrl('https://evil.example/?u=ru.doramalivep.ru'), false);
+  assert.equal(provider.matchesUrl('https://ru.doramalivep.ru.evil.example/x'), false);
+  assert.equal(providerManager.resolveProviderForUrl(DORAMALIVE_DETAILS_URL).id, 'doramalive');
+  assert.equal(providerManager.resolveProviderForUrl('https://evil.example/?u=ru.doramalivep.ru').id, 'seasonvar');
+});

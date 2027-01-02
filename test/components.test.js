@@ -31,6 +31,11 @@ test('provider-select: amd (AniMedia) есть в index.html, app.js догру�
   assert.match(appJs, /function initProviderSelect/);
 });
 
+test('provider-select: doramalive (ru.doramalivep.ru) есть в index.html', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /<option value="doramalive">[^<]*Doramalive/);
+});
+
 test('app.js не дублирует formatTime/createCard (единственное определение — components.js)', () => {
   const appJs = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/js/app.js'), 'utf8');
   assert.doesNotMatch(appJs, /^function formatTime\(/m);
